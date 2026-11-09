@@ -3,6 +3,7 @@ import { useSQLiteContext } from 'expo-sqlite';
 import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
+import { ContaCard } from '@/components/conta-card';
 import { PrimaryButton } from '@/components/primary-button';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
@@ -110,7 +111,7 @@ export default function ConfiguracoesScreen() {
 
   return (
     <ScreenContainer scroll tipo="aba">
-      <ScreenHeader titulo="Ajustes" subtitulo="Preferências de lembretes de validade." />
+      <ScreenHeader titulo="Ajustes" subtitulo="Lembretes, conta e dados do aplicativo." />
 
       {/* A linha inteira alterna o switch: alvo de toque muito maior que o próprio switch. */}
       <Pressable
@@ -193,6 +194,8 @@ export default function ConfiguracoesScreen() {
           {textoDias(diasAntecedencia)} antes do vencimento
         </ThemedText>
       </ThemedView>
+
+      <ContaCard />
 
       <ThemedView type="backgroundElement" style={styles.card}>
         <View style={styles.linhaTexto}>

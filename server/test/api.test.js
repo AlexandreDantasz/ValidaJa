@@ -105,6 +105,32 @@ describe('API do ValidaJá', () => {
     assert.equal((await chamar('GET', '/nada')).status, 404);
   });
 
+  test('calcula a pontuação no servidor e monta o ranking', async () => {
+    const criar = async (apelido) => (await chamar('POST', '/usuarios', { apelido })).corpo.id;
+    const carla = await criar('Carla');
+    const davi = await criar('Davi');
+    await criar('Sem backup'); // contas que nunca sincronizaram não entram no ranking
+
+    // Carla: 1 item ativo (2 XP). Davi: 1 consumido no prazo (2 + 15 = 17 XP).
+    await chamar('PUT', `/usuarios/${carla}/itens`, { itens: [itemValido()] });
+    const envio = await chamar('PUT', `/usuarios/${davi}/itens`, {
+      itens: [itemValido({ status: 'consumido', finalizadoEm: '2026-11-09T10:00:00.000Z' })],
+    });
+    assert.equal(envio.corpo.usuario.xp, 17);
+    assert.equal(envio.corpo.posicao, 1);
+
+    const { corpo } = await chamar('GET', '/ranking?limite=100');
+    const apelidos = corpo.jogadores.map((j) => j.apelido);
+    assert.ok(apelidos.indexOf('Davi') < apelidos.indexOf('Carla'));
+    assert.ok(!apelidos.includes('Sem backup'));
+
+    const perfil = await chamar('GET', `/usuarios/${davi}/perfil`);
+    assert.equal(perfil.status, 200);
+    assert.equal(perfil.corpo.xp, 17);
+    assert.equal(perfil.corpo.nivel, 1);
+    assert.equal(perfil.corpo.conquistas.find((c) => c.id === 'primeiro-consumo').desbloqueada, true);
+  });
+
   test('texto malicioso é salvo como texto comum (consultas parametrizadas)', async () => {
     const { corpo: usuario } = await chamar('POST', '/usuarios', { apelido: "x'); DROP TABLE usuarios;--" });
     const nome = "'); DROP TABLE itens; --";

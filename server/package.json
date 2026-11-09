@@ -5,11 +5,11 @@
   "private": true,
   "type": "module",
   "engines": {
-    "node": ">=22.13"
+    "node": ">=22.18"
   },
   "scripts": {
-    "start": "node src/index.js",
-    "dev": "node --watch src/index.js",
-    "test": "node --test"
+    "start": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/index.js",
+    "dev": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --watch src/index.js",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test"
   }
 }

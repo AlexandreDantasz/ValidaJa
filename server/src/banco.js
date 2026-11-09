@@ -34,6 +34,13 @@ const MIGRACOES = [
     PRIMARY KEY (usuario_id, id_local)
   );
   `,
+  // Versão 2: pontuação de cada conta, recalculada a cada backup, para o ranking.
+  `
+  ALTER TABLE usuarios ADD COLUMN xp INTEGER NOT NULL DEFAULT 0 CHECK (xp >= 0);
+  ALTER TABLE usuarios ADD COLUMN nivel INTEGER NOT NULL DEFAULT 1 CHECK (nivel >= 1);
+  ALTER TABLE usuarios ADD COLUMN conquistas INTEGER NOT NULL DEFAULT 0 CHECK (conquistas >= 0);
+  CREATE INDEX idx_usuarios_xp ON usuarios (xp DESC);
+  `,
 ];
 
 export function abrirBanco(caminho) {

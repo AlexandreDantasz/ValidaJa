@@ -1,9 +1,10 @@
-import { useFocusEffect } from 'expo-router';
+import { router, useFocusEffect } from 'expo-router';
 import { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
 
 import { ConquistaCard } from '@/components/conquista-card';
 import { NivelCard } from '@/components/nivel-card';
+import { PrimaryButton } from '@/components/primary-button';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
 import { ThemedText } from '@/components/themed-text';
@@ -39,6 +40,14 @@ export default function ConquistasScreen() {
       />
 
       <NivelCard perfil={perfil} />
+
+      <PrimaryButton
+        label="Ver ranking"
+        variante="secundaria"
+        icone="leaderboard"
+        accessibilityHint="Mostra a classificação das contas por pontos, vinda do servidor"
+        onPress={() => router.push('/ranking')}
+      />
 
       <View style={styles.lista}>
         {/* Desbloqueadas primeiro; entre as bloqueadas, as mais perto de sair. */}

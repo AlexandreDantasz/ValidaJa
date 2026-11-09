@@ -90,6 +90,36 @@ export async function restaurarItem(db: SQLiteDatabase, item: Item): Promise<voi
   );
 }
 
+/** Troca todos os itens locais pelos itens de um backup do servidor, mantendo os ids. */
+export async function substituirItens(db: SQLiteDatabase, itens: Item[]): Promise<void> {
+  await db.withTransactionAsync(async () => {
+    await db.runAsync('DELETE FROM itens');
+    const insert = await db.prepareAsync(
+      `INSERT INTO itens (id, nome, categoria, quantidade, data_validade, local, status, criado_em, finalizado_em)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    );
+    try {
+      for (const item of itens) {
+        // Ids do servidor que não são números (não deveriam existir) recebem um id novo.
+        const id = /^\d+$/.test(item.id) ? Number(item.id) : null;
+        await insert.executeAsync(
+          id,
+          item.nome,
+          item.categoria,
+          item.quantidade,
+          item.dataValidade,
+          item.local,
+          item.status,
+          item.criadoEm,
+          item.finalizadoEm ?? null,
+        );
+      }
+    } finally {
+      await insert.finalizeAsync();
+    }
+  });
+}
+
 /** Apaga todos os itens e insere de novo os dados de exemplo. */
 export async function restaurarDadosExemplo(db: SQLiteDatabase): Promise<void> {
   // Numa transação: se o seed falhar, os itens antigos não são perdidos.

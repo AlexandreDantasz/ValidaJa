@@ -13,6 +13,8 @@ interface ItemsContextValue {
   restaurarEstado: (itemAnterior: Item) => Promise<void>;
   /** Apaga todos os itens e recria os dados de exemplo (seed). */
   restaurarDadosExemplo: () => Promise<void>;
+  /** Troca todos os itens pelos de um backup (usado ao restaurar do servidor). */
+  substituirItens: (itens: Item[]) => Promise<void>;
   buscarPorId: (id: string) => Item | undefined;
 }
 
@@ -77,6 +79,14 @@ export function ItemsProvider({ children }: { children: ReactNode }) {
     await recarregar();
   }, [db, recarregar]);
 
+  const substituirItens = useCallback(
+    async (novos: Item[]) => {
+      await repositorio.substituirItens(db, novos);
+      await recarregar();
+    },
+    [db, recarregar],
+  );
+
   const buscarPorId = useCallback((id: string) => itens.find((item) => item.id === id), [itens]);
 
   const value = useMemo(
@@ -87,6 +97,7 @@ export function ItemsProvider({ children }: { children: ReactNode }) {
       definirStatus,
       restaurarEstado,
       restaurarDadosExemplo,
+      substituirItens,
       buscarPorId,
     }),
     [
@@ -96,6 +107,7 @@ export function ItemsProvider({ children }: { children: ReactNode }) {
       definirStatus,
       restaurarEstado,
       restaurarDadosExemplo,
+      substituirItens,
       buscarPorId,
     ],
   );

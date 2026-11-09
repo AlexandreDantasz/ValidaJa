@@ -6,6 +6,7 @@ import { Pressable, StyleSheet, useColorScheme } from 'react-native';
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { ThemedText } from '@/components/themed-text';
 import { MinTouchTarget, Spacing } from '@/constants/theme';
+import { ContaProvider } from '@/context/conta-context';
 import { FeedbackProvider } from '@/context/feedback-context';
 import { GamificacaoProvider } from '@/context/gamificacao-context';
 import { ItemsProvider } from '@/context/items-context';
@@ -42,27 +43,30 @@ export default function RootLayout() {
       <SQLiteProvider databaseName={NOME_BANCO} onInit={migrarBanco}>
         <ItemsProvider>
           <GamificacaoProvider>
-          <FeedbackProvider>
-            <AnimatedSplashOverlay />
-            <Stack
-              screenOptions={{
-                headerTintColor: theme.primary,
-                headerTitleStyle: { color: theme.text },
-                headerBackButtonDisplayMode: 'minimal',
-              }}>
-              <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Início' }} />
-              <Stack.Screen
-                name="item/novo"
-                options={{ title: 'Novo item', presentation: 'modal', headerLeft: BotaoCancelar }}
-              />
-              <Stack.Screen name="item/[id]" options={{ title: 'Detalhes do item' }} />
-              <Stack.Screen
-                name="item/editar/[id]"
-                options={{ title: 'Editar item', presentation: 'modal', headerLeft: BotaoCancelar }}
-              />
-              <Stack.Screen name="historico" options={{ title: 'Histórico' }} />
-            </Stack>
-          </FeedbackProvider>
+            <ContaProvider>
+              <FeedbackProvider>
+                <AnimatedSplashOverlay />
+                <Stack
+                  screenOptions={{
+                    headerTintColor: theme.primary,
+                    headerTitleStyle: { color: theme.text },
+                    headerBackButtonDisplayMode: 'minimal',
+                  }}>
+                  <Stack.Screen name="(tabs)" options={{ headerShown: false, title: 'Início' }} />
+                  <Stack.Screen
+                    name="item/novo"
+                    options={{ title: 'Novo item', presentation: 'modal', headerLeft: BotaoCancelar }}
+                  />
+                  <Stack.Screen name="item/[id]" options={{ title: 'Detalhes do item' }} />
+                  <Stack.Screen
+                    name="item/editar/[id]"
+                    options={{ title: 'Editar item', presentation: 'modal', headerLeft: BotaoCancelar }}
+                  />
+                  <Stack.Screen name="historico" options={{ title: 'Histórico' }} />
+                  <Stack.Screen name="ranking" options={{ title: 'Ranking' }} />
+                </Stack>
+              </FeedbackProvider>
+            </ContaProvider>
           </GamificacaoProvider>
         </ItemsProvider>
       </SQLiteProvider>

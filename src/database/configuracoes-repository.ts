@@ -5,12 +5,15 @@ export interface Configuracoes {
   diasAntecedencia: number;
   /** Ids das conquistas que o usuário já viu na aba Conquistas. */
   conquistasVistas: string[];
+  /** Conta no back-end (backup e ranking); null enquanto o usuário não criar uma. */
+  conta: { id: string; apelido: string } | null;
 }
 
 export const CONFIGURACOES_PADRAO: Configuracoes = {
   notificacoesAtivas: true,
   diasAntecedencia: 3,
   conquistasVistas: [],
+  conta: null,
 };
 
 /**
