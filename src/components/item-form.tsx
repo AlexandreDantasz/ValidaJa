@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AccessibilityInfo, StyleSheet } from 'react-native';
 
+import { BuscaCodigoBarras } from '@/components/busca-codigo-barras';
 import { DateQuickPicker } from '@/components/date-quick-picker';
 import { FormField } from '@/components/form-field';
 import { OptionPills } from '@/components/option-pills';
@@ -17,6 +18,8 @@ interface ItemFormProps {
   itemInicial?: Item;
   textoBotao: string;
   aoSalvar: (dados: DadosFormulario) => void;
+  /** Mostra a busca por código de barras (Open Food Facts) no topo. Usado no cadastro. */
+  comBuscaPorCodigo?: boolean;
 }
 
 interface ErrosFormulario {
@@ -29,7 +32,7 @@ interface ErrosFormulario {
  * único lugar com a lógica de entrada de dados do item. Erros de validação
  * aparecem junto ao campo com problema e são anunciados ao leitor de tela.
  */
-export function ItemForm({ itemInicial, textoBotao, aoSalvar }: ItemFormProps) {
+export function ItemForm({ itemInicial, textoBotao, aoSalvar, comBuscaPorCodigo }: ItemFormProps) {
   const [nome, setNome] = useState(itemInicial?.nome ?? '');
   const [quantidade, setQuantidade] = useState(String(itemInicial?.quantidade ?? 1));
   const [categoria, setCategoria] = useState<Categoria>(itemInicial?.categoria ?? 'mercearia');
@@ -68,6 +71,17 @@ export function ItemForm({ itemInicial, textoBotao, aoSalvar }: ItemFormProps) {
 
   return (
     <ThemedView style={styles.container}>
+      {comBuscaPorCodigo ? (
+        <BuscaCodigoBarras
+          aoEncontrar={(produto) => {
+            setNome(produto.marca && !produto.nome.includes(produto.marca) ? `${produto.nome} ${produto.marca}` : produto.nome);
+            setCategoria(produto.categoria);
+            if (produto.categoria === 'congelados') setLocal('freezer');
+            if (erros.nome) setErros((atual) => ({ ...atual, nome: undefined }));
+          }}
+        />
+      ) : null}
+
       <FormField
         label="Nome do item"
         placeholder="Ex.: Leite integral"

@@ -14,6 +14,7 @@ export default function NovoItemScreen() {
     <ScreenContainer scroll>
       <ItemForm
         textoBotao="Salvar item"
+        comBuscaPorCodigo
         aoSalvar={async (dados) => {
           try {
             await adicionarItem(dados);
