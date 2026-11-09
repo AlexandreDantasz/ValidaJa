@@ -7,6 +7,7 @@ import { AnimatedSplashOverlay } from '@/components/animated-icon';
 import { ThemedText } from '@/components/themed-text';
 import { MinTouchTarget, Spacing } from '@/constants/theme';
 import { FeedbackProvider } from '@/context/feedback-context';
+import { GamificacaoProvider } from '@/context/gamificacao-context';
 import { ItemsProvider } from '@/context/items-context';
 import { migrarBanco, NOME_BANCO } from '@/database/schema';
 import { useTheme } from '@/hooks/use-theme';
@@ -40,6 +41,7 @@ export default function RootLayout() {
       {/* Abre o banco e roda as migrações (e o seed, na primeira abertura) antes de renderizar o app. */}
       <SQLiteProvider databaseName={NOME_BANCO} onInit={migrarBanco}>
         <ItemsProvider>
+          <GamificacaoProvider>
           <FeedbackProvider>
             <AnimatedSplashOverlay />
             <Stack
@@ -61,6 +63,7 @@ export default function RootLayout() {
               <Stack.Screen name="historico" options={{ title: 'Histórico' }} />
             </Stack>
           </FeedbackProvider>
+          </GamificacaoProvider>
         </ItemsProvider>
       </SQLiteProvider>
     </ThemeProvider>

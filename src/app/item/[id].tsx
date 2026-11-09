@@ -13,6 +13,7 @@ import { useFeedback } from '@/context/feedback-context';
 import { useItems } from '@/context/items-context';
 import { useTheme } from '@/hooks/use-theme';
 import { confirmar } from '@/utils/confirmar';
+import { formatarPontos, pontosDaAcao } from '@/utils/gamificacao';
 import { descricaoPrazo, diasAteValidade, formatarData, urgenciaPorDias } from '@/utils/validade';
 
 export default function DetalhesItemScreen() {
@@ -46,7 +47,7 @@ export default function DetalhesItemScreen() {
       return;
     }
     router.back();
-    mostrarFeedback(`"${itemAtual.nome}" marcado como consumido`, {
+    mostrarFeedback(`"${itemAtual.nome}" consumido · ${formatarPontos(pontosDaAcao(itemAtual, 'consumido'))}`, {
       acao: { rotulo: 'Desfazer', aoPressionar: () => restaurarEstado(itemAtual) },
     });
   }
@@ -67,7 +68,7 @@ export default function DetalhesItemScreen() {
       return;
     }
     router.back();
-    mostrarFeedback(`"${itemAtual.nome}" descartado`, {
+    mostrarFeedback(`"${itemAtual.nome}" descartado · ${formatarPontos(pontosDaAcao(itemAtual, 'descartado'))}`, {
       tipo: 'info',
       acao: { rotulo: 'Desfazer', aoPressionar: () => restaurarEstado(itemAtual) },
     });

@@ -3,6 +3,7 @@ import { Tabs } from 'expo-router';
 import type { ComponentProps } from 'react';
 import type { ColorValue } from 'react-native';
 
+import { useGamificacao } from '@/context/gamificacao-context';
 import { useTheme } from '@/hooks/use-theme';
 
 type NomeIcone = ComponentProps<typeof MaterialIcons>['name'];
@@ -15,13 +16,14 @@ function iconeDaAba(nome: NomeIcone) {
 
 /**
  * Navegação principal por abas na base da tela — zona de alcance do polegar
- * (Lei de Fitts) — entre as três áreas do app: Início, Estatísticas e
- * Ajustes. A aba ativa é indicada pela cor do ícone e do rótulo e anunciada
+ * (Lei de Fitts) — entre as quatro áreas do app: Início, Estatísticas,
+ * Conquistas e Ajustes. A aba Conquistas mostra quantas conquistas novas há. A aba ativa é indicada pela cor do ícone e do rótulo e anunciada
  * como "selecionada" pelo leitor de tela; cada aba tem um rótulo acessível
  * próprio.
  */
 export default function TabsLayout() {
   const theme = useTheme();
+  const { novasConquistas } = useGamificacao();
 
   return (
     <Tabs
@@ -46,6 +48,19 @@ export default function TabsLayout() {
           title: 'Estatísticas',
           tabBarAccessibilityLabel: 'Estatísticas de desperdício',
           tabBarIcon: iconeDaAba('insights'),
+        }}
+      />
+      <Tabs.Screen
+        name="conquistas"
+        options={{
+          title: 'Conquistas',
+          tabBarAccessibilityLabel:
+            novasConquistas > 0
+              ? `Conquistas, nível e pontos, ${novasConquistas} ${novasConquistas === 1 ? 'nova' : 'novas'}`
+              : 'Conquistas, nível e pontos',
+          tabBarIcon: iconeDaAba('emoji-events'),
+          tabBarBadge: novasConquistas > 0 ? novasConquistas : undefined,
+          tabBarBadgeStyle: { backgroundColor: theme.danger, color: theme.background },
         }}
       />
       <Tabs.Screen

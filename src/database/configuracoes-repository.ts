@@ -3,11 +3,14 @@ import type { SQLiteDatabase } from 'expo-sqlite';
 export interface Configuracoes {
   notificacoesAtivas: boolean;
   diasAntecedencia: number;
+  /** Ids das conquistas que o usuário já viu na aba Conquistas. */
+  conquistasVistas: string[];
 }
 
 export const CONFIGURACOES_PADRAO: Configuracoes = {
   notificacoesAtivas: true,
   diasAntecedencia: 3,
+  conquistasVistas: [],
 };
 
 /**

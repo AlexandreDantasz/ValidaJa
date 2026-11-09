@@ -4,6 +4,7 @@ import { ItemForm } from '@/components/item-form';
 import { ScreenContainer } from '@/components/screen-container';
 import { useFeedback } from '@/context/feedback-context';
 import { useItems } from '@/context/items-context';
+import { formatarPontos, PONTOS } from '@/utils/gamificacao';
 
 export default function NovoItemScreen() {
   const { adicionarItem } = useItems();
@@ -21,7 +22,7 @@ export default function NovoItemScreen() {
             return;
           }
           router.back();
-          mostrarFeedback(`"${dados.nome}" adicionado à lista`);
+          mostrarFeedback(`"${dados.nome}" adicionado à lista · ${formatarPontos(PONTOS.cadastro)}`);
         }}
       />
     </ScreenContainer>

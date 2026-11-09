@@ -1,13 +1,15 @@
+import { router } from 'expo-router';
 import { useMemo } from 'react';
 import { FlatList, StyleSheet, View } from 'react-native';
-import { router } from 'expo-router';
 
 import { EmptyState } from '@/components/empty-state';
 import { ItemCard } from '@/components/item-card';
+import { NivelCard } from '@/components/nivel-card';
 import { PrimaryButton } from '@/components/primary-button';
 import { ScreenContainer } from '@/components/screen-container';
 import { ScreenHeader } from '@/components/screen-header';
 import { Spacing } from '@/constants/theme';
+import { useGamificacao } from '@/context/gamificacao-context';
 import { useItems } from '@/context/items-context';
 import { diasAteValidade, urgenciaPorDias } from '@/utils/validade';
 
@@ -20,6 +22,7 @@ function resumoDaLista(total: number, precisamAtencao: number): string {
 
 export default function HomeScreen() {
   const { itens } = useItems();
+  const { perfil } = useGamificacao();
 
   const itensAtivos = useMemo(
     () =>
@@ -37,6 +40,8 @@ export default function HomeScreen() {
   return (
     <ScreenContainer tipo="aba">
       <ScreenHeader titulo="ValidaJá" subtitulo={resumoDaLista(itensAtivos.length, precisamAtencao)} />
+
+      <NivelCard perfil={perfil} compacto onPress={() => router.navigate('/conquistas')} />
 
       {itensAtivos.length === 0 ? (
         <View style={styles.lista}>
