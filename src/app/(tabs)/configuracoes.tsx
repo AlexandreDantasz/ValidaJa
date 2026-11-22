@@ -1,6 +1,4 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useSQLiteContext } from 'expo-sqlite';
-import { useEffect, useState } from 'react';
 import { Pressable, StyleSheet, Switch, View } from 'react-native';
 
 import { ContaCard } from '@/components/conta-card';
@@ -13,15 +11,12 @@ import { MinTouchTarget, Spacing } from '@/constants/theme';
 import { useFeedback } from '@/context/feedback-context';
 import { useItems } from '@/context/items-context';
 import {
-  CONFIGURACOES_PADRAO,
-  lerConfiguracoes,
-  salvarConfiguracao,
-} from '@/database/configuracoes-repository';
+  MAX_DIAS_ANTECEDENCIA as MAX_DIAS,
+  MIN_DIAS_ANTECEDENCIA as MIN_DIAS,
+  useLembretes,
+} from '@/context/lembretes-context';
 import { useTheme } from '@/hooks/use-theme';
 import { confirmar } from '@/utils/confirmar';
-
-const MIN_DIAS = 1;
-const MAX_DIAS = 14;
 
 function textoDias(dias: number) {
   return `${dias} ${dias === 1 ? 'dia' : 'dias'}`;
@@ -58,35 +53,82 @@ function BotaoStepper({ icone, disabled, onPress }: BotaoStepperProps) {
   );
 }
 
+interface AvisoPermissaoProps {
+  ativos: boolean;
+  permissao: ReturnType<typeof useLembretes>['permissao'];
+  erro: string | null;
+  aoPermitir: () => void;
+}
+
+/** Explica por que os lembretes não vão chegar (permissão, plataforma ou falha) e oferece a saída. */
+function AvisoPermissao({ ativos, permissao, erro, aoPermitir }: AvisoPermissaoProps) {
+  const theme = useTheme();
+  let mensagem: string | null = null;
+  if (permissao === 'indisponivel') {
+    mensagem = 'Os lembretes funcionam só no app para Android e iOS (no navegador não há notificações).';
+  } else if (ativos && permissao === 'negada') {
+    mensagem = 'As notificações estão bloqueadas para o ValidaJá. Libere nos ajustes do sistema para receber os lembretes.';
+  } else if (ativos && permissao === 'nao-perguntada') {
+    mensagem = 'Permita as notificações para receber os lembretes.';
+  } else if (erro) {
+    mensagem = erro;
+  }
+  if (!mensagem) return null;
+
+  const podeAgir = ativos && (permissao === 'negada' || permissao === 'nao-perguntada');
+
+  return (
+    <ThemedView type="backgroundElement" style={styles.card} accessibilityLiveRegion="polite">
+      <View style={styles.aviso}>
+        <MaterialIcons name="notifications-off" size={22} color={theme.warning} />
+        <ThemedText type="small" style={styles.avisoTexto}>
+          {mensagem}
+        </ThemedText>
+      </View>
+      {podeAgir ? (
+        <PrimaryButton
+          label={permissao === 'negada' ? 'Abrir ajustes do sistema' : 'Permitir notificações'}
+          variante="secundaria"
+          icone="notifications-active"
+          onPress={aoPermitir}
+        />
+      ) : null}
+    </ThemedView>
+  );
+}
+
 export default function ConfiguracoesScreen() {
   const theme = useTheme();
-  const db = useSQLiteContext();
   const { restaurarDadosExemplo } = useItems();
   const { mostrarFeedback } = useFeedback();
-  const [notificacoesAtivas, setNotificacoesAtivas] = useState(
-    CONFIGURACOES_PADRAO.notificacoesAtivas,
-  );
-  const [diasAntecedencia, setDiasAntecedencia] = useState(CONFIGURACOES_PADRAO.diasAntecedencia);
+  const {
+    ativos: notificacoesAtivas,
+    diasAntecedencia,
+    permissao,
+    agendados,
+    erro: erroLembretes,
+    alternarAtivos,
+    alterarDias,
+    pedirPermissao,
+    abrirAjustesDoSistema,
+  } = useLembretes();
 
-  // Carrega as preferências salvas no banco ao abrir a aba.
-  useEffect(() => {
-    lerConfiguracoes(db).then((config) => {
-      setNotificacoesAtivas(config.notificacoesAtivas);
-      setDiasAntecedencia(config.diasAntecedencia);
-    });
-  }, [db]);
-
-  // Cada alteração atualiza a tela na hora e é gravada no banco em seguida.
-  function alternarNotificacoes() {
-    const valor = !notificacoesAtivas;
-    setNotificacoesAtivas(valor);
-    salvarConfiguracao(db, 'notificacoesAtivas', valor);
+  // A preferência vive no estado global (LembretesProvider), que também reagenda as notificações.
+  async function alternarNotificacoes() {
+    const resultado = await alternarAtivos();
+    if (resultado === 'permissao-negada') {
+      mostrarFeedback('Permissão de notificações negada. Libere nos ajustes do sistema.', {
+        tipo: 'erro',
+        acao: { rotulo: 'Abrir ajustes', aoPressionar: abrirAjustesDoSistema },
+      });
+    } else if (resultado === 'indisponivel') {
+      mostrarFeedback('Notificações não estão disponíveis nesta plataforma.', { tipo: 'info' });
+    }
   }
 
-  function alterarDias(delta: number) {
-    const valor = Math.min(MAX_DIAS, Math.max(MIN_DIAS, diasAntecedencia + delta));
-    setDiasAntecedencia(valor);
-    salvarConfiguracao(db, 'diasAntecedencia', valor);
+  async function permitirNotificacoes() {
+    const estado = await pedirPermissao();
+    if (estado !== 'concedida') abrirAjustesDoSistema();
   }
 
   const diminuir = () => alterarDias(-1);
@@ -130,6 +172,11 @@ export default function ConfiguracoesScreen() {
           <ThemedText type="small" themeColor="textSecondary">
             {notificacoesAtivas ? 'Ativados — você será avisado antes de um item vencer' : 'Desativados'}
           </ThemedText>
+          {notificacoesAtivas && permissao === 'concedida' ? (
+            <ThemedText type="small" themeColor="textSecondary">
+              {agendados === 1 ? '1 lembrete agendado' : `${agendados} lembretes agendados`} no aparelho
+            </ThemedText>
+          ) : null}
         </View>
         {/* O toque é tratado pela linha inteira; o Switch é só o indicador visual. */}
         <View
@@ -143,6 +190,13 @@ export default function ConfiguracoesScreen() {
           />
         </View>
       </Pressable>
+
+      <AvisoPermissao
+        ativos={notificacoesAtivas}
+        permissao={permissao}
+        erro={erroLembretes}
+        aoPermitir={permitirNotificacoes}
+      />
 
       <ThemedView
         type="backgroundElement"
@@ -251,5 +305,13 @@ const styles = StyleSheet.create({
   },
   centro: {
     textAlign: 'center',
+  },
+  aviso: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: Spacing.two,
+  },
+  avisoTexto: {
+    flexShrink: 1,
   },
 });

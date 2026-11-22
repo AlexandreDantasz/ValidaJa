@@ -2,7 +2,7 @@
 
 Aplicativo mobile para controlar a validade dos alimentos guardados em casa (geladeira, freezer e despensa) e reduzir o desperdício doméstico, avisando o usuário antes que os itens vençam.
 
-Projeto desenvolvido de forma progressiva para a disciplina de desenvolvimento mobile. Cada etapa é documentada separadamente em `docs/` e marcada no Git com uma tag (`etapa-01` … `etapa-06`). A versão atual é a [tag `etapa-06`](https://github.com/AlexandreDantasz/ValidaJa/tree/etapa-06).
+Projeto desenvolvido de forma progressiva para a disciplina de desenvolvimento mobile. Cada etapa é documentada separadamente em `docs/` e marcada no Git com uma tag (`etapa-01` … `etapa-07`). A versão atual é a [tag `etapa-07`](https://github.com/AlexandreDantasz/ValidaJa/tree/etapa-07).
 
 - [`docs/proposta.md`](docs/proposta.md) — Etapa 1: problema, público-alvo, funcionalidades, telas planejadas, fluxo de navegação e arquitetura.
 - [`docs/etapa-02.md`](docs/etapa-02.md) — Etapa 2: implementação do protótipo de interface (telas, componentes, entrada de dados, responsividade).
@@ -10,6 +10,7 @@ Projeto desenvolvido de forma progressiva para a disciplina de desenvolvimento m
 - [`docs/etapa-04.md`](docs/etapa-04.md) — Etapa 4: persistência com banco de dados SQL (SQLite), migrações e seed de dados de exemplo.
 - [`docs/etapa-05.md`](docs/etapa-05.md) — Etapa 5: back-end próprio (API REST em Node.js + SQLite), backup na nuvem, ranking e gamificação (XP, níveis, conquistas).
 - [`docs/etapa-06.md`](docs/etapa-06.md) — Etapa 6: integração com API externa (Open Food Facts) para preencher o cadastro pelo código de barras.
+- [`docs/etapa-07.md`](docs/etapa-07.md) — Etapa 7: estado global (React Context) e recurso nativo: lembretes de validade por notificações locais.
 
 ## Tecnologias
 
@@ -19,6 +20,7 @@ Projeto desenvolvido de forma progressiva para a disciplina de desenvolvimento m
 - [`expo-sqlite`](https://docs.expo.dev/versions/latest/sdk/sqlite/) para o banco de dados SQL local (SQLite)
 - Back-end próprio em [Node.js](https://nodejs.org/) (`node:http` + `node:sqlite`, sem dependências), na pasta `server/`
 - [Open Food Facts](https://world.openfoodfacts.org) (API externa, gratuita, só GET) para buscar produtos pelo código de barras
+- [`expo-notifications`](https://docs.expo.dev/versions/latest/sdk/notifications/) para os lembretes de validade (notificações locais)
 - [`@expo/vector-icons`](https://docs.expo.dev/guides/icons/) (Material Icons) para os ícones
 
 ## Como rodar
@@ -44,7 +46,8 @@ Roteiros de teste:
 - navegação, feedback visual e acessibilidade (TalkBack/VoiceOver): seção 7 de [`docs/etapa-03.md`](docs/etapa-03.md);
 - persistência no banco de dados: seção 8 de [`docs/etapa-04.md`](docs/etapa-04.md);
 - back-end, sincronização, ranking e gamificação: seção 7 de [`docs/etapa-05.md`](docs/etapa-05.md);
-- busca por código de barras (API externa): seção 3 de [`docs/etapa-06.md`](docs/etapa-06.md).
+- busca por código de barras (API externa): seção 3 de [`docs/etapa-06.md`](docs/etapa-06.md);
+- lembretes de validade (notificações) e estado global: seção 7 de [`docs/etapa-07.md`](docs/etapa-07.md).
 
 Para checar se o projeto compila sem abrir o app:
 
@@ -87,6 +90,10 @@ O endereço do servidor é descoberto sozinho (o mesmo IP do Metro, porta 3333) 
 
 Na tela **Novo item**, o usuário pode digitar o código de barras da embalagem e tocar em **Buscar produto**. O app consulta o [Open Food Facts](https://world.openfoodfacts.org) (`GET /api/v2/product/{codigo}.json`, gratuita e sem chave) e preenche nome e categoria, com a foto do produto. A validade continua sendo escolhida pelo usuário. Detalhes: [`docs/etapa-06.md`](docs/etapa-06.md).
 
+## Lembretes de validade (notificações)
+
+Com os lembretes ligados em **Ajustes**, o app agenda **notificações locais** às 9h: uma N dias antes do vencimento (N de 1 a 14, configurável) e outra no dia. Os lembretes são refeitos sozinhos sempre que um item é cadastrado, editado, consumido ou descartado, e tocar na notificação abre o item. A permissão só é pedida quando o usuário liga os lembretes; se ela for negada, o app explica e leva aos ajustes do sistema. O estado dos lembretes é global (`LembretesProvider`), como os itens, a gamificação, a conta e o feedback. Detalhes: [`docs/etapa-07.md`](docs/etapa-07.md).
+
 ## Gamificação
 
 Cadastrar (+2 XP), consumir antes de vencer (+15) ou depois (+5) e descartar (−5) mudam a pontuação. O usuário sobe de nível (Semente → Broto → Muda → Horta → Pomar → Floresta), mantém uma sequência de dias consumindo itens e desbloqueia 10 conquistas, vistas na aba **Conquistas**, que também leva ao ranking.
@@ -96,13 +103,13 @@ Cadastrar (+2 XP), consumir antes de vencer (+15) ou depois (+5) e descartar (�
 ```
 src/
 ├── app/                      # telas e rotas (expo-router, roteamento por arquivo)
-│   ├── _layout.tsx            # Stack raiz + providers (banco SQLite, itens e feedback)
+│   ├── _layout.tsx            # Stack raiz + providers (banco SQLite, itens, gamificação, conta, lembretes e feedback)
 │   ├── (tabs)/                # abas inferiores
 │   │   ├── _layout.tsx        # barra de abas: Início, Estatísticas, Conquistas, Ajustes
 │   │   ├── index.tsx          # Início
 │   │   ├── explore.tsx        # Estatísticas
 │   │   ├── conquistas.tsx     # nível, XP, conquistas
-│   │   └── configuracoes.tsx  # Ajustes (preferências de lembrete e restauração da seed)
+│   │   └── configuracoes.tsx  # Ajustes (lembretes, permissão de notificações, conta e restauração da seed)
 │   ├── item/novo.tsx          # cadastro de item (modal)
 │   ├── item/[id].tsx          # detalhes do item
 │   ├── item/editar/[id].tsx   # edição de item (modal)
@@ -110,14 +117,14 @@ src/
 │   └── ranking.tsx            # ranking (vem do back-end)
 ├── components/                # componentes de UI reutilizáveis (botões, cards, toast...)
 ├── constants/                 # tema (cores acessíveis, espaçamento, alvo mínimo), categorias, urgência
-├── context/                   # itens, gamificação, conta/sincronização e feedback visual
+├── context/                   # estado global: itens, gamificação, conta/sincronização, lembretes e feedback visual
 ├── database/                  # SQLite: todo o SQL do app
 │   ├── schema.ts              # tabelas, índice e migrações
 │   ├── seed.ts                # dados de exemplo
 │   ├── itens-repository.ts    # consultas da tabela itens
 │   └── configuracoes-repository.ts  # preferências do usuário
 ├── hooks/                     # hooks reutilizáveis
-├── services/                  # clientes HTTP: back-end próprio (api.ts) e Open Food Facts
+├── services/                  # back-end próprio (api.ts), Open Food Facts e notificações locais
 ├── types/                     # tipos e modelos de dados
 └── utils/                     # validade/urgência, datas, confirmação, regras de gamificação
 server/                        # back-end (API REST)
@@ -137,7 +144,7 @@ Navegação por **abas inferiores** (Início, Estatísticas, Conquistas, Ajustes
 1. **Início** (aba): resumo do nível e itens ativos ordenados por proximidade da validade, com resumo de quantos precisam de atenção e botão **Novo item** na base da tela.
 2. **Estatísticas** (aba): itens consumidos, descartados e vencidos, e percentual de desperdício evitado. Dá acesso ao Histórico.
 3. **Conquistas** (aba): nível, barra de XP, sequência de dias, conquistas e tabela de pontos.
-4. **Ajustes** (aba): lembretes e antecedência do aviso, conta no back-end (backup e ranking) e restauração dos dados de exemplo.
+4. **Ajustes** (aba): lembretes de validade (notificações), antecedência do aviso e permissão, conta no back-end (backup e ranking) e restauração dos dados de exemplo.
 5. **Novo item** (modal): formulário de cadastro com validação por campo e busca do produto pelo código de barras (Open Food Facts).
 6. **Detalhes do item**: informações completas e as ações editar, marcar como consumido e descartar (com confirmação).
 7. **Editar item** (modal): o mesmo formulário do cadastro, pré-preenchido.
