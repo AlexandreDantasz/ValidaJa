@@ -41,6 +41,12 @@ const MIGRACOES = [
   ALTER TABLE usuarios ADD COLUMN conquistas INTEGER NOT NULL DEFAULT 0 CHECK (conquistas >= 0);
   CREATE INDEX idx_usuarios_xp ON usuarios (xp DESC);
   `,
+  // Versão 3: token de acesso. Guarda só o hash SHA-256 do token (nunca o token em si);
+  // contas antigas ficam com NULL e não conseguem mais acessar o backup (precisam ser recriadas).
+  `
+  ALTER TABLE usuarios ADD COLUMN token_hash TEXT;
+  CREATE UNIQUE INDEX idx_usuarios_token_hash ON usuarios (token_hash) WHERE token_hash IS NOT NULL;
+  `,
 ];
 
 export function abrirBanco(caminho) {

@@ -2,7 +2,7 @@
 
 Aplicativo mobile para controlar a validade dos alimentos guardados em casa (geladeira, freezer e despensa) e reduzir o desperdício doméstico, avisando o usuário antes que os itens vençam.
 
-Projeto desenvolvido de forma progressiva para a disciplina de desenvolvimento mobile. Cada etapa é documentada separadamente em `docs/` e marcada no Git com uma tag (`etapa-01` … `etapa-07`). A versão atual é a [tag `etapa-07`](https://github.com/AlexandreDantasz/ValidaJa/tree/etapa-07).
+Projeto desenvolvido de forma progressiva para a disciplina de desenvolvimento mobile. Cada etapa é documentada separadamente em `docs/` e marcada no Git com uma tag (`etapa-01` … `etapa-08`). A versão atual é a [tag `etapa-08`](https://github.com/AlexandreDantasz/ValidaJa/tree/etapa-08).
 
 - [`docs/proposta.md`](docs/proposta.md) — Etapa 1: problema, público-alvo, funcionalidades, telas planejadas, fluxo de navegação e arquitetura.
 - [`docs/etapa-02.md`](docs/etapa-02.md) — Etapa 2: implementação do protótipo de interface (telas, componentes, entrada de dados, responsividade).
@@ -11,6 +11,7 @@ Projeto desenvolvido de forma progressiva para a disciplina de desenvolvimento m
 - [`docs/etapa-05.md`](docs/etapa-05.md) — Etapa 5: back-end próprio (API REST em Node.js + SQLite), backup na nuvem, ranking e gamificação (XP, níveis, conquistas).
 - [`docs/etapa-06.md`](docs/etapa-06.md) — Etapa 6: integração com API externa (Open Food Facts) para preencher o cadastro pelo código de barras.
 - [`docs/etapa-07.md`](docs/etapa-07.md) — Etapa 7: estado global (React Context) e recurso nativo: lembretes de validade por notificações locais.
+- [`docs/etapa-08.md`](docs/etapa-08.md) — Etapa 8: segurança (token de acesso, HTTPS, segredos fora do código), testes automatizados (cobertura de 98%), lint e CI.
 
 ## Tecnologias
 
@@ -21,6 +22,8 @@ Projeto desenvolvido de forma progressiva para a disciplina de desenvolvimento m
 - Back-end próprio em [Node.js](https://nodejs.org/) (`node:http` + `node:sqlite`, sem dependências), na pasta `server/`
 - [Open Food Facts](https://world.openfoodfacts.org) (API externa, gratuita, só GET) para buscar produtos pelo código de barras
 - [`expo-notifications`](https://docs.expo.dev/versions/latest/sdk/notifications/) para os lembretes de validade (notificações locais)
+- [`expo-secure-store`](https://docs.expo.dev/versions/latest/sdk/securestore/) para guardar o token da conta (Keystore/Keychain)
+- Jest + [`jest-expo`](https://docs.expo.dev/develop/unit-testing/) + [Testing Library](https://callstack.github.io/react-native-testing-library/), `node:test` no servidor, ESLint e GitHub Actions
 - [`@expo/vector-icons`](https://docs.expo.dev/guides/icons/) (Material Icons) para os ícones
 
 ## Como rodar
@@ -47,15 +50,29 @@ Roteiros de teste:
 - persistência no banco de dados: seção 8 de [`docs/etapa-04.md`](docs/etapa-04.md);
 - back-end, sincronização, ranking e gamificação: seção 7 de [`docs/etapa-05.md`](docs/etapa-05.md);
 - busca por código de barras (API externa): seção 3 de [`docs/etapa-06.md`](docs/etapa-06.md);
-- lembretes de validade (notificações) e estado global: seção 7 de [`docs/etapa-07.md`](docs/etapa-07.md).
+- lembretes de validade (notificações) e estado global: seção 7 de [`docs/etapa-07.md`](docs/etapa-07.md);
+- segurança, testes e ferramentas de qualidade: seção 8 de [`docs/etapa-08.md`](docs/etapa-08.md).
 
-Para checar se o projeto compila sem abrir o app:
+## Testes e qualidade
 
 ```bash
-npx tsc --noEmit
-npx expo export -p web
-cd server && npm test   # testes da API
+npm test                    # 113 testes do app (unitários e de componentes)
+npm run test:coverage       # cobertura (98% das instruções; falha abaixo de 70%)
+npm run lint                # ESLint (app + servidor)
+npm run typecheck           # TypeScript estrito
+npm --prefix server test    # 30 testes da API
+npm run verificar           # tudo acima, como na CI (.github/workflows/qualidade.yml)
 ```
+
+Testes, resultados, lint e organização do código: [`docs/etapa-08.md`](docs/etapa-08.md).
+
+## Segurança
+
+- **Token de acesso**: ao criar a conta, o servidor gera um token aleatório de 256 bits e guarda só o hash SHA-256; o app guarda o token no `expo-secure-store` e o envia em `Authorization: Bearer`. Sem o token do dono, as rotas da conta respondem `401`. O ranking não expõe ids.
+- **HTTPS**: o Open Food Facts é sempre HTTPS; o app só aceita HTTP para o servidor em modo de desenvolvimento e na rede local, e recusa qualquer outro HTTP antes de enviar dados. O servidor sobe em HTTPS com `TLS_CERT_FILE`/`TLS_KEY_FILE`.
+- **Sem segredos no repositório**: configuração em `.env` (modelos `.env.example` e `server/.env.example`), que não é versionado.
+
+Detalhes: [`docs/etapa-08.md`](docs/etapa-08.md).
 
 ## Banco de dados
 
@@ -79,8 +96,8 @@ A pasta `server/` tem a API REST própria do ValidaJá. O app funciona offline; 
 
 | Rota | Uso |
 |---|---|
-| `POST /api/usuarios` | cria a conta |
-| `GET/PUT /api/usuarios/:id/itens` | baixa / envia o backup dos itens |
+| `POST /api/usuarios` | cria a conta e devolve o token de acesso (uma única vez) |
+| `GET/PUT /api/usuarios/:id/itens` | baixa / envia o backup dos itens (exige `Authorization: Bearer`) |
 | `GET /api/usuarios/:id/perfil` | XP, nível e conquistas calculados no servidor |
 | `GET /api/ranking` | classificação por XP |
 
@@ -124,15 +141,18 @@ src/
 │   ├── itens-repository.ts    # consultas da tabela itens
 │   └── configuracoes-repository.ts  # preferências do usuário
 ├── hooks/                     # hooks reutilizáveis
-├── services/                  # back-end próprio (api.ts), Open Food Facts e notificações locais
+├── services/                  # back-end (api.ts), token seguro (credenciais.ts), Open Food Facts, notificações
+├── test-utils/                # fábricas de dados e banco falso para os testes
 ├── types/                     # tipos e modelos de dados
 └── utils/                     # validade/urgência, datas, confirmação, regras de gamificação
 server/                        # back-end (API REST)
 ├── src/index.js               # inicia o servidor (porta 3333)
-├── src/app.js                 # rotas
+├── src/app.js                 # rotas e cabeçalhos de segurança
+├── src/autenticacao.js        # token de acesso (geração, hash, Bearer)
+├── src/limitador.js           # limite de criação de contas
 ├── src/banco.js               # SQLite do servidor e migrações
 ├── src/validacao.js           # validação dos dados recebidos
-└── test/api.test.js           # testes automatizados
+└── test/                      # testes automatizados (node:test)
 ```
 
 `metro.config.js`, na raiz, habilita o SQLite na versão web (arquivos `.wasm` e cabeçalhos COOP/COEP).

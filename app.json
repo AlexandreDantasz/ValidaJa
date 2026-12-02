@@ -42,7 +42,8 @@
         {
           "color": "#208AEF"
         }
-      ]
+      ],
+      "expo-secure-store"
     ],
     "experiments": {
       "typedRoutes": true,

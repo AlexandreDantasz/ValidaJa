@@ -10,7 +10,7 @@ import { ThemedText } from '@/components/themed-text';
 import { Spacing } from '@/constants/theme';
 import { useConta } from '@/context/conta-context';
 import { useTheme } from '@/hooks/use-theme';
-import { api, type JogadorRanking } from '@/services/api';
+import type { JogadorRanking } from '@/services/api';
 import { tituloDoNivel } from '@/utils/gamificacao';
 
 type Estado =
@@ -62,27 +62,33 @@ function LinhaRanking({ jogador, ehVoce }: { jogador: JogadorRanking; ehVoce: bo
 
 /** Ranking das contas por XP, lido do back-end (GET /api/ranking). */
 export default function RankingScreen() {
-  const { conta } = useConta();
+  const { conta, buscarRanking } = useConta();
   const theme = useTheme();
   const [estado, setEstado] = useState<Estado>({ tipo: 'carregando' });
   const [atualizando, setAtualizando] = useState(false);
 
-  const carregar = useCallback(async () => {
+  // Só busca e devolve o novo estado; quem chama decide quando gravá-lo.
+  const buscar = useCallback(async (): Promise<Estado> => {
     try {
-      const { jogadores } = await api.ranking(50);
-      setEstado({ tipo: 'pronto', jogadores });
+      return { tipo: 'pronto', jogadores: await buscarRanking(50) };
     } catch (erro) {
-      setEstado({ tipo: 'erro', mensagem: erro instanceof Error ? erro.message : 'Erro desconhecido.' });
+      return { tipo: 'erro', mensagem: erro instanceof Error ? erro.message : 'Erro desconhecido.' };
     }
-  }, []);
+  }, [buscarRanking]);
 
   useEffect(() => {
-    carregar();
-  }, [carregar]);
+    let ativo = true;
+    buscar().then((novo) => {
+      if (ativo) setEstado(novo);
+    });
+    return () => {
+      ativo = false;
+    };
+  }, [buscar]);
 
   async function atualizar() {
     setAtualizando(true);
-    await carregar();
+    setEstado(await buscar());
     setAtualizando(false);
   }
 
@@ -104,7 +110,7 @@ export default function RankingScreen() {
           descricao={`${estado.mensagem} Verifique se o servidor está ligado e se o celular está na mesma rede.`}
           icone="cloud-off"
         />
-        <PrimaryButton label="Tentar de novo" icone="refresh" onPress={() => { setEstado({ tipo: 'carregando' }); carregar(); }} />
+        <PrimaryButton label="Tentar de novo" icone="refresh" onPress={async () => { setEstado({ tipo: 'carregando' }); setEstado(await buscar()); }} />
       </ScreenContainer>
     );
   }
@@ -134,8 +140,8 @@ export default function RankingScreen() {
       ) : (
         <FlatList
           data={estado.jogadores}
-          keyExtractor={(jogador) => jogador.id}
-          renderItem={({ item }) => <LinhaRanking jogador={item} ehVoce={item.id === conta?.id} />}
+          keyExtractor={(jogador, indice) => `${indice}-${jogador.apelido}`}
+          renderItem={({ item }) => <LinhaRanking jogador={item} ehVoce={item.voce} />}
           contentContainerStyle={styles.lista}
           refreshControl={<RefreshControl refreshing={atualizando} onRefresh={atualizar} />}
           accessibilityLabel="Ranking por pontos de experiência"

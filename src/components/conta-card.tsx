@@ -17,6 +17,7 @@ const STATUS: Record<string, { texto: string; icone: 'cloud-done' | 'cloud-sync'
   sincronizado: { texto: 'Backup em dia', icone: 'cloud-done', cor: 'success' },
   sincronizando: { texto: 'Sincronizando…', icone: 'cloud-sync', cor: 'textSecondary' },
   erro: { texto: 'Servidor indisponível', icone: 'cloud-off', cor: 'danger' },
+  'sem-credencial': { texto: 'Conta sem acesso', icone: 'cloud-off', cor: 'danger' },
   desconectado: { texto: 'Sem conta', icone: 'cloud-off', cor: 'textSecondary' },
 };
 
@@ -84,7 +85,7 @@ export function ContaCard() {
     const confirmado = await confirmar({
       titulo: 'Desconectar a conta?',
       mensagem:
-        'Os itens continuam no aparelho, mas deixam de ser enviados ao servidor. Anote o código da conta se quiser voltar a usá-la.',
+        'Os itens continuam no aparelho, mas deixam de ser enviados ao servidor. A chave de acesso da conta é apagada deste aparelho, então não será possível reconectar a ela; depois você pode criar outra conta.',
       rotuloConfirmar: 'Desconectar',
       destrutivo: true,
     });
@@ -147,15 +148,20 @@ export function ContaCard() {
             {mensagemErro} Confira se o servidor está ligado ({URL_API}).
           </ThemedText>
         ) : null}
-        <ThemedText type="small" themeColor="textSecondary" selectable>
-          Código da conta: {conta.id}
+        {status === 'sem-credencial' && mensagemErro ? (
+          <ThemedText type="small" themeColor="danger">
+            {mensagemErro}
+          </ThemedText>
+        ) : null}
+        <ThemedText type="small" themeColor="textSecondary">
+          A chave de acesso desta conta fica guardada de forma segura só neste aparelho.
         </ThemedText>
       </View>
       <PrimaryButton
         label="Sincronizar agora"
         variante="secundaria"
         icone="cloud-upload"
-        disabled={status === 'sincronizando'}
+        disabled={status === 'sincronizando' || status === 'sem-credencial'}
         accessibilityHint="Envia todos os itens deste aparelho para o servidor"
         onPress={handleSincronizar}
       />
@@ -163,6 +169,7 @@ export function ContaCard() {
         label="Restaurar backup do servidor"
         variante="secundaria"
         icone="cloud-download"
+        disabled={status === 'sem-credencial'}
         accessibilityHint="Pede confirmação e troca os itens deste aparelho pelos salvos no servidor"
         onPress={handleRestaurar}
       />

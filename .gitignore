@@ -30,8 +30,17 @@ yarn-error.*
 .DS_Store
 *.pem
 
-# local env files
+# local env files (configuração e segredos locais; os modelos .env.example são versionados)
+.env
 .env*.local
+server/.env
+
+# certificados TLS do servidor
+server/certs/
+
+# relatórios de cobertura de testes
+coverage/
+server/coverage/
 
 # typescript
 *.tsbuildinfo

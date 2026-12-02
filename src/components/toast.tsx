@@ -1,5 +1,5 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useEffect, useRef } from 'react';
+import { useEffect, useState } from 'react';
 import { Animated, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
@@ -37,7 +37,8 @@ interface ToastProps {
 export function Toast({ mensagem, tipo, rotuloAcao, aoPressionarAcao, aoFechar }: ToastProps) {
   const theme = useTheme();
   const insets = useSafeAreaInsets();
-  const entrada = useRef(new Animated.Value(0)).current;
+  // Valor animado criado uma vez (useState), sem ler ref durante a renderização.
+  const [entrada] = useState(() => new Animated.Value(0));
 
   useEffect(() => {
     Animated.timing(entrada, { toValue: 1, duration: 200, useNativeDriver: true }).start();

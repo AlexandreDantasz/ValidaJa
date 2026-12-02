@@ -8,8 +8,9 @@
     "node": ">=22.18"
   },
   "scripts": {
-    "start": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON src/index.js",
-    "dev": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --watch src/index.js",
-    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test"
+    "start": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env src/index.js",
+    "dev": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --env-file-if-exists=.env --watch src/index.js",
+    "test": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test",
+    "test:coverage": "node --disable-warning=MODULE_TYPELESS_PACKAGE_JSON --test --experimental-test-coverage --test-coverage-include=src/** --test-coverage-exclude=src/index.js --test-coverage-lines=70 --test-coverage-branches=70 --test-coverage-functions=70"
   }
 }
