@@ -293,6 +293,29 @@ describe('entradas malformadas (regressão do red team)', () => {
 });
 
 describe('limite de criação de contas', () => {
+  test('atrás de proxy confiável, limita pelo IP de X-Forwarded-For', async () => {
+    const limitado = criarApp(abrirBanco(':memory:'), {
+      registrar: () => {},
+      confiarProxy: true,
+      limiteContas: { maximo: 1, janelaMs: 60_000 },
+    });
+    await new Promise((resolve) => limitado.listen(0, '127.0.0.1', resolve));
+    const url = `http://127.0.0.1:${limitado.address().port}/api/usuarios`;
+    try {
+      const criar = (ip) =>
+        fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `9.9.9.9, ${ip}` },
+          body: '{"apelido":"Rob"}',
+        });
+      assert.equal((await criar('1.1.1.1')).status, 201);
+      assert.equal((await criar('1.1.1.1')).status, 429);
+      assert.equal((await criar('2.2.2.2')).status, 201); // outro cliente não é afetado
+    } finally {
+      limitado.close();
+    }
+  });
+
   test('responde 429 depois do limite por endereço', async () => {
     const limitado = criarApp(abrirBanco(':memory:'), {
       registrar: () => {},

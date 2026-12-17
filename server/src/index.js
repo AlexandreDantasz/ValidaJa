@@ -12,6 +12,7 @@ import { abrirBanco } from './banco.js';
  *   DB_PATH        caminho do banco SQLite
  *   TLS_CERT_FILE  certificado (PEM) e
  *   TLS_KEY_FILE   chave privada (PEM): com os dois, o servidor sobe em HTTPS.
+ *   TRUST_PROXY=1  atrás de proxy reverso HTTPS: usa X-Forwarded-For e envia HSTS.
  * Veja server/.env.example. Em produção, o HTTPS também pode ficar num proxy
  * (Render, Railway, Nginx...), que termina o TLS na frente deste processo.
  */
@@ -23,7 +24,9 @@ const TLS_KEY_FILE = process.env.TLS_KEY_FILE;
 const usarHttps = Boolean(TLS_CERT_FILE && TLS_KEY_FILE);
 
 const db = abrirBanco(CAMINHO_BANCO);
-const manipulador = criarManipulador(db, { https: usarHttps });
+// TRUST_PROXY=1: o servidor está atrás de um proxy reverso com HTTPS (ex.: Caddy na VPS).
+const atrasDeProxy = process.env.TRUST_PROXY === '1';
+const manipulador = criarManipulador(db, { https: usarHttps || atrasDeProxy, confiarProxy: atrasDeProxy });
 const servidor = usarHttps
   ? criarServidorHttps({ cert: readFileSync(TLS_CERT_FILE), key: readFileSync(TLS_KEY_FILE) }, manipulador)
   : criarServidorHttp(manipulador);

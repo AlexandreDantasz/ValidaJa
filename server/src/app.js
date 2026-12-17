@@ -113,11 +113,13 @@ const CABECALHOS_SEGURANCA = {
  * parâmetros capturados da URL, e devolve `[status, corpo]`.
  *
  * Opções: `limiteContas` ({ maximo, janelaMs }), `https` (envia HSTS) e
- * `registrar` (função de log; os testes passam uma vazia).
+ * `registrar` (função de log; os testes passam uma vazia) e `confiarProxy`: atrás de um
+ * proxy reverso (Caddy, Nginx), o IP real vem do último valor de X-Forwarded-For
+ * (o que o próprio proxy acrescentou). Só ative com um proxy na frente.
  */
 export function criarManipulador(
   db,
-  { limiteContas = LIMITE_CONTAS_PADRAO, https = false, registrar = console.log } = {},
+  { limiteContas = LIMITE_CONTAS_PADRAO, https = false, confiarProxy = false, registrar = console.log } = {},
 ) {
   const permitirNovaConta = criarLimitador(limiteContas);
 
@@ -145,6 +147,12 @@ export function criarManipulador(
                          local, status, criado_em, finalizado_em)
       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`),
   };
+
+  function enderecoDoCliente(req) {
+    const encaminhado = confiarProxy ? req.headers['x-forwarded-for'] : undefined;
+    if (typeof encaminhado === 'string' && encaminhado.trim()) return encaminhado.split(',').at(-1).trim();
+    return req.socket.remoteAddress;
+  }
 
   /** Conta dona do token enviado em `Authorization: Bearer`, ou undefined. */
   function usuarioDoToken(req) {
@@ -174,7 +182,7 @@ export function criarManipulador(
       'POST',
       /^\/api\/usuarios$/,
       async (req) => {
-        if (!permitirNovaConta(chaveDoCliente(req.socket.remoteAddress))) {
+        if (!permitirNovaConta(chaveDoCliente(enderecoDoCliente(req)))) {
           throw new ErroHttp(429, 'muitas contas criadas em pouco tempo; tente de novo em instantes');
         }
         const { apelido } = await lerCorpoJson(req);
