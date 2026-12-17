@@ -1,5 +1,5 @@
 import MaterialIcons from '@expo/vector-icons/MaterialIcons';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode, type Ref } from 'react';
 import { StyleSheet, TextInput, View, type TextInputProps } from 'react-native';
 
 import { ThemedText } from '@/components/themed-text';
@@ -10,6 +10,12 @@ interface FormFieldProps extends TextInputProps {
   label: string;
   /** Mensagem de erro exibida abaixo do campo (e anunciada ao leitor de tela). */
   erro?: string;
+  /** Orientação fixa sob o campo (ex.: tamanho mínimo), visível antes de qualquer erro. */
+  ajuda?: string;
+  /** Controle dentro do campo, à direita (ex.: botão de mostrar a senha). */
+  acessorio?: ReactNode;
+  /** Permite levar o foco ao próximo campo pela tecla "próximo" do teclado. */
+  ref?: Ref<TextInput>;
 }
 
 /**
@@ -18,7 +24,7 @@ interface FormFieldProps extends TextInputProps {
  * ao receber foco e, em caso de erro, o campo ganha borda vermelha, ícone e
  * mensagem explicativa.
  */
-export function FormField({ label, erro, style, onFocus, onBlur, ...rest }: FormFieldProps) {
+export function FormField({ label, erro, ajuda, acessorio, style, onFocus, onBlur, ...rest }: FormFieldProps) {
   const theme = useTheme();
   const idRotulo = useId();
   const [focado, setFocado] = useState(false);
@@ -30,10 +36,11 @@ export function FormField({ label, erro, style, onFocus, onBlur, ...rest }: Form
       <ThemedText type="smallBold" nativeID={idRotulo}>
         {label}
       </ThemedText>
+      <View>
       <TextInput
         accessibilityLabel={label}
         accessibilityLabelledBy={idRotulo}
-        accessibilityHint={erro}
+        accessibilityHint={erro ?? ajuda}
         placeholderTextColor={theme.textSecondary}
         onFocus={(evento) => {
           setFocado(true);
@@ -51,10 +58,18 @@ export function FormField({ label, erro, style, onFocus, onBlur, ...rest }: Form
             borderColor: corBorda,
             borderWidth: erro || focado ? 2 : 1,
           },
+          acessorio ? styles.inputComAcessorio : null,
           style,
         ]}
         {...rest}
       />
+      {acessorio ? <View style={styles.acessorio}>{acessorio}</View> : null}
+      </View>
+      {ajuda ? (
+        <ThemedText type="small" themeColor="textSecondary">
+          {ajuda}
+        </ThemedText>
+      ) : null}
       {erro ? (
         <View style={styles.erro} accessibilityLiveRegion="polite">
           <MaterialIcons name="error" size={16} color={theme.danger} />
@@ -77,6 +92,16 @@ const styles = StyleSheet.create({
     paddingHorizontal: Spacing.three,
     paddingVertical: Spacing.two,
     fontSize: 16,
+  },
+  inputComAcessorio: {
+    paddingRight: MinTouchTarget + Spacing.one,
+  },
+  acessorio: {
+    position: 'absolute',
+    top: 0,
+    bottom: 0,
+    right: Spacing.half,
+    justifyContent: 'center',
   },
   erro: {
     flexDirection: 'row',

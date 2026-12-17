@@ -67,15 +67,41 @@ export interface Credencial {
   token: string;
 }
 
+/** Mensagens das respostas de erro comuns, na linguagem de quem usa o app. */
+export const MENSAGENS_ERRO = {
+  acessoNaoReconhecido:
+    'O servidor não reconheceu o acesso deste aparelho. Saia da conta e entre de novo com seu apelido e senha.',
+  apelidoEmUso: 'Este apelido já está em uso. Escolha outro.',
+  credenciaisIncorretas: 'Apelido ou senha incorretos. Confira e tente de novo.',
+  senhaAtualIncorreta: 'A senha atual está incorreta.',
+  muitasTentativas: 'Muitas tentativas seguidas. Aguarde alguns minutos e tente de novo.',
+  dadosRecusados: 'O servidor não aceitou os dados enviados. Confira os campos e tente de novo.',
+} as const;
+
 interface OpcoesRequisicao {
   corpo?: unknown;
   token?: string | null;
+  /** Mensagem própria da rota para um código de erro (ex.: 401 no login = apelido ou senha incorretos). */
+  mensagens?: Partial<Record<number, string>>;
 }
 
+/** Mensagem padrão por código, quando a rota não define uma própria. */
+const MENSAGEM_POR_STATUS: Partial<Record<number, string>> = {
+  401: MENSAGENS_ERRO.acessoNaoReconhecido,
+  // O servidor responde 422 com texto técnico ("dados inválidos"); o app já valida os campos antes.
+  422: MENSAGENS_ERRO.dadosRecusados,
+  429: MENSAGENS_ERRO.muitasTentativas,
+};
+
+/*
+ * Atenção: o corpo das requisições pode conter a senha (criar conta, entrar,
+ * trocar senha). Ele só é serializado para o fetch: nunca é registrado em log
+ * nem incluído nas mensagens de erro.
+ */
 async function requisitar<T>(
-  metodo: 'GET' | 'POST' | 'PUT',
+  metodo: 'GET' | 'POST' | 'PUT' | 'DELETE',
   caminho: string,
-  { corpo, token }: OpcoesRequisicao = {},
+  { corpo, token, mensagens }: OpcoesRequisicao = {},
 ): Promise<T> {
   if (!urlPermitida(URL_API, __DEV__)) {
     throw new ErroApi('Conexão insegura bloqueada: o servidor precisa usar HTTPS.', 0);
@@ -97,17 +123,20 @@ async function requisitar<T>(
       signal: controle.signal,
     });
   } catch {
-    throw new ErroApi('Sem conexão com o servidor do ValidaJá.', 0);
+    throw new ErroApi('Sem conexão com o servidor do ValidaJá. Verifique a internet e tente de novo.', 0);
   } finally {
     clearTimeout(temporizador);
   }
 
+  // 204 (sem conteúdo) e respostas que não são JSON viram objeto vazio.
   const dados = await resposta.json().catch(() => ({}));
   if (!resposta.ok) {
-    if (resposta.status === 401) {
-      throw new ErroApi('O servidor não reconheceu esta conta. Desconecte e crie uma nova.', 401);
-    }
-    throw new ErroApi(dados?.erro ?? `Erro ${resposta.status} no servidor.`, resposta.status);
+    const mensagem =
+      mensagens?.[resposta.status] ??
+      MENSAGEM_POR_STATUS[resposta.status] ??
+      dados?.erro ??
+      `Erro ${resposta.status} no servidor.`;
+    throw new ErroApi(mensagem, resposta.status);
   }
   return dados as T;
 }
@@ -120,6 +149,17 @@ export interface ContaApi {
   xp: number;
   nivel: number;
   conquistas: number;
+  /** false nas contas antigas, criadas só com apelido: sem senha, não dá para entrar em outro aparelho. */
+  temSenha: boolean;
+}
+
+/** Resposta de criar conta e de entrar: a conta e o token de acesso deste aparelho. */
+export type ContaComToken = ContaApi & { token: string };
+
+export interface DadosNovaSenha {
+  /** Obrigatória quando a conta já tem senha. */
+  senhaAtual?: string;
+  novaSenha: string;
 }
 
 export interface JogadorRanking {
@@ -136,9 +176,33 @@ const caminhoConta = (id: string) => `/usuarios/${encodeURIComponent(id)}`;
 
 export const api = {
   saude: () => requisitar<{ status: string }>('GET', '/saude'),
-  /** O token vem só nesta resposta; o app guarda no armazenamento seguro. */
-  criarConta: (apelido: string) =>
-    requisitar<ContaApi & { token: string }>('POST', '/usuarios', { corpo: { apelido } }),
+  /** O token vem só nesta resposta; o app guarda no armazenamento seguro. A senha não é guardada. */
+  criarConta: (apelido: string, senha: string) =>
+    requisitar<ContaComToken>('POST', '/usuarios', {
+      corpo: { apelido, senha },
+      mensagens: { 409: MENSAGENS_ERRO.apelidoEmUso },
+    }),
+  /** Entra numa conta existente (outro aparelho ou depois de sair) e recebe um token novo. */
+  entrar: (apelido: string, senha: string) =>
+    requisitar<ContaComToken>('POST', '/sessoes', {
+      corpo: { apelido, senha },
+      mensagens: { 401: MENSAGENS_ERRO.credenciaisIncorretas },
+    }),
+  /** Invalida no servidor o token deste aparelho. */
+  sair: ({ token }: Credencial) => requisitar<void>('DELETE', '/sessoes/atual', { token }),
+  definirSenha: ({ id, token }: Credencial, dados: DadosNovaSenha) =>
+    requisitar<ContaApi>('PUT', `${caminhoConta(id)}/senha`, {
+      corpo: dados,
+      token,
+      // Sem senha atual no pedido, um 401 só pode ser o token: fica a mensagem padrão.
+      mensagens: dados.senhaAtual === undefined ? undefined : { 401: MENSAGENS_ERRO.senhaAtualIncorreta },
+    }),
+  trocarApelido: ({ id, token }: Credencial, apelido: string) =>
+    requisitar<ContaApi>('PUT', `${caminhoConta(id)}/apelido`, {
+      corpo: { apelido },
+      token,
+      mensagens: { 409: MENSAGENS_ERRO.apelidoEmUso },
+    }),
   buscarConta: ({ id, token }: Credencial) => requisitar<ContaApi>('GET', caminhoConta(id), { token }),
   enviarBackup: ({ id, token }: Credencial, itens: Item[]) =>
     requisitar<{ usuario: ContaApi; totalItens: number; posicao: number }>('PUT', `${caminhoConta(id)}/itens`, {

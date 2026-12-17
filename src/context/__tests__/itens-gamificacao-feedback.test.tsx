@@ -77,6 +77,7 @@ describe('GamificacaoProvider', () => {
       diasAntecedencia: 3,
       conquistasVistas: ['primeiro-item'],
       conta: null,
+      restauracaoPendente: null,
     });
     await render(
       <ItemsProvider>

@@ -86,8 +86,9 @@ describe('cliente da API', () => {
   test('criar conta não manda token; ranking manda só se houver', async () => {
     const { api } = carregarApi();
     fetchFalso.mockResolvedValue(resposta(201, { id: 'x', token: 't' }));
-    await api.criarConta('Ana');
+    await api.criarConta('Ana', 'senha-forte');
     expect(fetchFalso.mock.calls[0][1].headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(JSON.parse(fetchFalso.mock.calls[0][1].body)).toEqual({ apelido: 'Ana', senha: 'senha-forte' });
 
     fetchFalso.mockResolvedValue(resposta(200, { jogadores: [] }));
     await api.ranking(10);
@@ -108,19 +109,21 @@ describe('cliente da API', () => {
     expect(fetchFalso).toHaveBeenCalledTimes(4);
   });
 
-  test('401 vira mensagem de conta não reconhecida', async () => {
+  test('401 vira mensagem de acesso não reconhecido', async () => {
     const { api, ErroApi } = carregarApi();
     fetchFalso.mockResolvedValue(resposta(401, { erro: 'não autorizado' }));
     const erro = await api.baixarBackup(credencial).catch((e) => e);
     expect(erro).toBeInstanceOf(ErroApi);
     expect(erro.status).toBe(401);
-    expect(erro.message).toMatch(/não reconheceu esta conta/);
+    expect(erro.message).toMatch(/não reconheceu o acesso deste aparelho/);
   });
 
   test('outros erros usam a mensagem do servidor ou o código', async () => {
     const { api } = carregarApi();
-    fetchFalso.mockResolvedValue(resposta(422, { erro: 'dados inválidos' }));
-    await expect(api.criarConta('a')).rejects.toThrow('dados inválidos');
+    fetchFalso.mockResolvedValue(resposta(400, { erro: 'corpo inválido' }));
+    await expect(api.criarConta('a', 'x')).rejects.toThrow('corpo inválido');
+    fetchFalso.mockResolvedValue(resposta(422, { erro: 'dados inválidos', detalhes: ['senha deve ter de 8 a 128 caracteres'] }));
+    await expect(api.criarConta('a', 'x')).rejects.toThrow(/Confira os campos/);
     fetchFalso.mockResolvedValue({ ok: false, status: 500, json: async () => Promise.reject(new Error('html')) });
     await expect(api.saude()).rejects.toThrow('Erro 500 no servidor.');
   });
@@ -128,7 +131,7 @@ describe('cliente da API', () => {
   test('falha de rede vira ErroApi com status 0', async () => {
     const { api } = carregarApi();
     fetchFalso.mockRejectedValue(new TypeError('Network request failed'));
-    await expect(api.saude()).rejects.toMatchObject({ status: 0, message: 'Sem conexão com o servidor do ValidaJá.' });
+    await expect(api.saude()).rejects.toMatchObject({ status: 0, message: expect.stringMatching(/^Sem conexão com o servidor/) });
   });
 
   test('bloqueia HTTP para servidor público antes de enviar qualquer dado', async () => {
@@ -136,5 +139,89 @@ describe('cliente da API', () => {
     const { api } = carregarApi();
     await expect(api.enviarBackup(credencial, [])).rejects.toThrow(/Conexão insegura bloqueada/);
     expect(fetchFalso).not.toHaveBeenCalled();
+  });
+});
+
+describe('conta com senha', () => {
+  const credencial = { id: 'conta-1', token: 'segredo' };
+
+  test('entrar envia apelido e senha sem token; 401 vira "apelido ou senha incorretos"', async () => {
+    const { api } = carregarApi();
+    fetchFalso.mockResolvedValue(resposta(200, { id: 'conta-1', apelido: 'Ana', token: 'novo', temSenha: true }));
+    const sessao = await api.entrar('Ana', 'minha-senha');
+    expect(sessao.token).toBe('novo');
+    const [url, opcoes] = fetchFalso.mock.calls[0];
+    expect(url).toMatch(/\/api\/sessoes$/);
+    expect(opcoes.method).toBe('POST');
+    expect(opcoes.headers).toEqual({ 'Content-Type': 'application/json' });
+    expect(JSON.parse(opcoes.body)).toEqual({ apelido: 'Ana', senha: 'minha-senha' });
+
+    fetchFalso.mockResolvedValue(resposta(401, { erro: 'apelido ou senha incorretos' }));
+    await expect(api.entrar('Ana', 'errada')).rejects.toMatchObject({
+      status: 401,
+      message: 'Apelido ou senha incorretos. Confira e tente de novo.',
+    });
+  });
+
+  test('429 pede para aguardar; 409 diz que o apelido está em uso', async () => {
+    const { api } = carregarApi();
+    fetchFalso.mockResolvedValue(resposta(429, { erro: 'muitas tentativas' }));
+    await expect(api.entrar('Ana', 'x')).rejects.toMatchObject({ status: 429, message: expect.stringMatching(/Aguarde/) });
+
+    fetchFalso.mockResolvedValue(resposta(409, { erro: 'apelido já está em uso' }));
+    await expect(api.criarConta('Ana', 'senha-forte')).rejects.toMatchObject({
+      status: 409,
+      message: 'Este apelido já está em uso. Escolha outro.',
+    });
+    await expect(api.trocarApelido(credencial, 'Ana')).rejects.toMatchObject({ status: 409 });
+  });
+
+  test('sair usa DELETE com o token e aceita 204 sem corpo', async () => {
+    const { api } = carregarApi();
+    fetchFalso.mockResolvedValue({ ok: true, status: 204, json: async () => Promise.reject(new Error('vazio')) });
+    await expect(api.sair(credencial)).resolves.toEqual({});
+    const [url, opcoes] = fetchFalso.mock.calls[0];
+    expect(url).toMatch(/\/api\/sessoes\/atual$/);
+    expect(opcoes.method).toBe('DELETE');
+    expect(opcoes.headers).toEqual({ Authorization: 'Bearer segredo' });
+    expect(opcoes.body).toBeUndefined();
+  });
+
+  test('definir senha: com senha atual, 401 = senha atual incorreta; sem ela, 401 = acesso', async () => {
+    const { api } = carregarApi();
+    fetchFalso.mockResolvedValue(resposta(200, { id: 'conta-1', temSenha: true }));
+    await api.definirSenha(credencial, { novaSenha: 'nova-senha-1' });
+    const [url, opcoes] = fetchFalso.mock.calls[0];
+    expect(url).toMatch(/\/usuarios\/conta-1\/senha$/);
+    expect(opcoes.method).toBe('PUT');
+    expect(JSON.parse(opcoes.body)).toEqual({ novaSenha: 'nova-senha-1' });
+
+    fetchFalso.mockResolvedValue(resposta(401, {}));
+    await expect(api.definirSenha(credencial, { senhaAtual: 'x', novaSenha: 'nova-senha-1' })).rejects.toThrow(
+      'A senha atual está incorreta.',
+    );
+    await expect(api.definirSenha(credencial, { novaSenha: 'nova-senha-1' })).rejects.toThrow(
+      /não reconheceu o acesso/,
+    );
+  });
+
+  test('trocar apelido usa PUT com o token', async () => {
+    const { api } = carregarApi();
+    fetchFalso.mockResolvedValue(resposta(200, { id: 'conta-1', apelido: 'Bia' }));
+    await api.trocarApelido(credencial, 'Bia');
+    const [url, opcoes] = fetchFalso.mock.calls[0];
+    expect(url).toMatch(/\/usuarios\/conta-1\/apelido$/);
+    expect(opcoes.headers.Authorization).toBe('Bearer segredo');
+    expect(JSON.parse(opcoes.body)).toEqual({ apelido: 'Bia' });
+  });
+
+  test('a senha nunca aparece na mensagem de erro', async () => {
+    const { api } = carregarApi();
+    fetchFalso.mockResolvedValue(resposta(400, { erro: 'senha inválida' }));
+    const erro = await api.criarConta('Ana', 'segredo-123').catch((e) => e);
+    expect(String(erro.message)).not.toContain('segredo-123');
+    fetchFalso.mockRejectedValue(new TypeError('falha'));
+    const semRede = await api.entrar('Ana', 'segredo-123').catch((e) => e);
+    expect(String(semRede.message)).not.toContain('segredo-123');
   });
 });

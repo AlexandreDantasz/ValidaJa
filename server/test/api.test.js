@@ -30,9 +30,11 @@ async function chamar(metodo, caminho, corpo, token) {
   return { status: resposta.status, corpo: texto ? JSON.parse(texto) : null, headers: resposta.headers };
 }
 
+const SENHA = 'senha de teste longa';
+
 /** Cria uma conta e devolve { id, token }. */
 async function criarConta(apelido) {
-  const { status, corpo } = await chamar('POST', '/usuarios', { apelido });
+  const { status, corpo } = await chamar('POST', '/usuarios', { apelido, senha: SENHA });
   assert.equal(status, 201);
   return { id: corpo.id, token: corpo.token };
 }
@@ -65,7 +67,7 @@ describe('API do ValidaJá', () => {
   });
 
   test('cria conta, envia e recupera o backup', async () => {
-    const criada = await chamar('POST', '/usuarios', { apelido: '  Ana  ' });
+    const criada = await chamar('POST', '/usuarios', { apelido: '  Ana  ', senha: SENHA });
     assert.equal(criada.status, 201);
     assert.equal(criada.corpo.apelido, 'Ana');
     assert.match(criada.corpo.token, /^[A-Za-z0-9_-]{43}$/);
@@ -100,10 +102,10 @@ describe('API do ValidaJá', () => {
 
   test('o banco guarda só o hash do token, nunca o token', async () => {
     const { id, token } = await criarConta('Hash');
-    const linha = db.prepare('SELECT token_hash FROM usuarios WHERE id = ?').get(id);
+    const linha = db.prepare('SELECT token_hash FROM sessoes WHERE usuario_id = ?').get(id);
     assert.match(linha.token_hash, /^[0-9a-f]{64}$/);
     assert.notEqual(linha.token_hash, token);
-    const busca = db.prepare('SELECT COUNT(*) AS total FROM usuarios WHERE token_hash = ?').get(token);
+    const busca = db.prepare('SELECT COUNT(*) AS total FROM sessoes WHERE token_hash = ?').get(token);
     assert.equal(busca.total, 0);
   });
 
@@ -150,7 +152,11 @@ describe('API do ValidaJá', () => {
 
   test('contas antigas, sem token (antes da migração 3), não acessam o backup', async () => {
     const idAntigo = '11111111-1111-4111-8111-111111111111';
-    db.prepare('INSERT INTO usuarios (id, apelido) VALUES (?, ?)').run(idAntigo, 'Antiga');
+    db.prepare('INSERT INTO usuarios (id, apelido, apelido_normalizado) VALUES (?, ?, ?)').run(
+      idAntigo,
+      'Antiga',
+      'antiga',
+    );
     assert.equal((await chamar('GET', `/usuarios/${idAntigo}/itens`)).status, 401);
   });
 
@@ -306,7 +312,7 @@ describe('limite de criação de contas', () => {
         fetch(url, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', 'X-Forwarded-For': `9.9.9.9, ${ip}` },
-          body: '{"apelido":"Rob"}',
+          body: JSON.stringify({ apelido: `Rob ${ip}`, senha: SENHA }),
         });
       assert.equal((await criar('1.1.1.1')).status, 201);
       assert.equal((await criar('1.1.1.1')).status, 429);
@@ -324,8 +330,13 @@ describe('limite de criação de contas', () => {
     await new Promise((resolve) => limitado.listen(0, '127.0.0.1', resolve));
     const url = `http://127.0.0.1:${limitado.address().port}/api/usuarios`;
     try {
+      let numero = 0;
       const criar = () =>
-        fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{"apelido":"Rob"}' });
+        fetch(url, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ apelido: `Rob ${(numero += 1)}`, senha: SENHA }),
+        });
       assert.equal((await criar()).status, 201);
       assert.equal((await criar()).status, 201);
       assert.equal((await criar()).status, 429);

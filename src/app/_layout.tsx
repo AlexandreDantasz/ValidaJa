@@ -4,6 +4,7 @@ import { SQLiteProvider } from 'expo-sqlite';
 import { Pressable, StyleSheet, useColorScheme } from 'react-native';
 
 import { AnimatedSplashOverlay } from '@/components/animated-icon';
+import { LembreteSenha } from '@/components/lembrete-senha';
 import { ThemedText } from '@/components/themed-text';
 import { MinTouchTarget, Spacing } from '@/constants/theme';
 import { ContaProvider } from '@/context/conta-context';
@@ -48,6 +49,7 @@ export default function RootLayout() {
               <LembretesProvider>
                 <FeedbackProvider>
                   <AnimatedSplashOverlay />
+                  <LembreteSenha />
                   <Stack
                     screenOptions={{
                       headerTintColor: theme.primary,
@@ -66,6 +68,22 @@ export default function RootLayout() {
                     />
                     <Stack.Screen name="historico" options={{ title: 'Histórico' }} />
                     <Stack.Screen name="ranking" options={{ title: 'Ranking' }} />
+                    <Stack.Screen
+                      name="conta/criar"
+                      options={{ title: 'Criar conta', presentation: 'modal', headerLeft: BotaoCancelar }}
+                    />
+                    <Stack.Screen
+                      name="conta/entrar"
+                      options={{ title: 'Entrar na conta', presentation: 'modal', headerLeft: BotaoCancelar }}
+                    />
+                    <Stack.Screen
+                      name="conta/senha"
+                      options={{ title: 'Senha da conta', presentation: 'modal', headerLeft: BotaoCancelar }}
+                    />
+                    <Stack.Screen
+                      name="conta/apelido"
+                      options={{ title: 'Trocar apelido', presentation: 'modal', headerLeft: BotaoCancelar }}
+                    />
                   </Stack>
                 </FeedbackProvider>
               </LembretesProvider>

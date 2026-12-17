@@ -3,10 +3,10 @@ import { createServer } from 'node:http';
 
 // Mesmas regras de pontuação do app: um único arquivo, sem duplicar a lógica.
 import { calcularPerfil } from '../../src/utils/gamificacao.ts';
-import { extrairToken, gerarToken, hashToken } from './autenticacao.js';
+import { extrairToken, gerarHashSenha, gerarToken, hashToken, verificarSenha } from './autenticacao.js';
 import { transacao } from './banco.js';
 import { criarLimitador } from './limitador.js';
-import { validarApelido, validarListaItens } from './validacao.js';
+import { normalizarApelido, validarApelido, validarListaItens, validarSenha } from './validacao.js';
 
 const LIMITE_CORPO_BYTES = 2 * 1024 * 1024; // 2 MB
 const LIMITE_DESCARTE_BYTES = 8 * LIMITE_CORPO_BYTES;
@@ -70,6 +70,8 @@ function paraUsuarioApi(row) {
     xp: row.xp,
     nivel: row.nivel,
     conquistas: row.conquistas,
+    // Só um booleano: o hash da senha nunca sai do servidor.
+    temSenha: Boolean(row.senha_hash),
   };
 }
 
@@ -78,6 +80,18 @@ const LIMITE_RANKING_MAX = 100;
 
 /** Padrão: no máximo 10 contas novas por minuto por endereço e 100 por minuto no total. */
 const LIMITE_CONTAS_PADRAO = { maximo: 10, maximoGlobal: 100, janelaMs: 60_000 };
+/** Tentativas de login: 20 a cada 15 min por endereço e 5 a cada 15 min por apelido. */
+const LIMITE_LOGIN_IP_PADRAO = { maximo: 20, janelaMs: 15 * 60_000 };
+const LIMITE_LOGIN_APELIDO_PADRAO = { maximo: 5, janelaMs: 15 * 60_000 };
+
+const MENSAGEM_LOGIN = 'apelido ou senha incorretos';
+const MENSAGEM_APELIDO_EM_USO = 'apelido já está em uso';
+const MENSAGEM_MUITAS_TENTATIVAS = 'muitas tentativas em pouco tempo; tente de novo mais tarde';
+
+/** Erro do SQLite por violar o índice único do apelido (SQLITE_CONSTRAINT_UNIQUE = 2067). */
+function ehApelidoRepetido(erro) {
+  return erro?.errcode === 2067 && /apelido_normalizado/.test(erro.message);
+}
 
 /**
  * Chave do limitador por cliente. IPv6 é agrupado por /64 (a faixa que um
@@ -99,7 +113,7 @@ export function chaveDoCliente(endereco) {
 const CABECALHOS_SEGURANCA = {
   // CORS: a versão web do app (outra origem) chama a API. Não há cookies, então '*' não expõe sessão.
   'Access-Control-Allow-Origin': '*',
-  'Access-Control-Allow-Methods': 'GET, POST, PUT, OPTIONS',
+  'Access-Control-Allow-Methods': 'GET, POST, PUT, DELETE, OPTIONS',
   'Access-Control-Allow-Headers': 'Content-Type, Authorization',
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'no-referrer',
@@ -112,20 +126,51 @@ const CABECALHOS_SEGURANCA = {
  * (método + expressão regular); cada handler recebe a requisição e os
  * parâmetros capturados da URL, e devolve `[status, corpo]`.
  *
- * Opções: `limiteContas` ({ maximo, janelaMs }), `https` (envia HSTS) e
- * `registrar` (função de log; os testes passam uma vazia) e `confiarProxy`: atrás de um
- * proxy reverso (Caddy, Nginx), o IP real vem do último valor de X-Forwarded-For
- * (o que o próprio proxy acrescentou). Só ative com um proxy na frente.
+ * Opções: `limiteContas` ({ maximo, janelaMs }), `limiteLoginIp` e
+ * `limiteLoginApelido` (tentativas de login e de conferir a senha atual),
+ * `https` (envia HSTS), `registrar` (função de log; os testes passam uma vazia)
+ * e `confiarProxy`: atrás de um proxy reverso (Caddy, Nginx), o IP real vem do
+ * último valor de X-Forwarded-For (o que o próprio proxy acrescentou). Só ative
+ * com um proxy na frente.
  */
 export function criarManipulador(
   db,
-  { limiteContas = LIMITE_CONTAS_PADRAO, https = false, confiarProxy = false, registrar = console.log } = {},
+  {
+    limiteContas = LIMITE_CONTAS_PADRAO,
+    limiteLoginIp = LIMITE_LOGIN_IP_PADRAO,
+    limiteLoginApelido = LIMITE_LOGIN_APELIDO_PADRAO,
+    https = false,
+    confiarProxy = false,
+    registrar = console.log,
+  } = {},
 ) {
   const permitirNovaConta = criarLimitador(limiteContas);
+  const permitirLoginDoIp = criarLimitador(limiteLoginIp);
+  // Chave: apelido normalizado (login) ou "conta:<id>" (conferir a senha atual na troca).
+  const permitirTentativaNaConta = criarLimitador(limiteLoginApelido);
 
   const sql = {
-    inserirUsuario: db.prepare('INSERT INTO usuarios (id, apelido, token_hash) VALUES (?, ?, ?) RETURNING *'),
-    buscarPorToken: db.prepare('SELECT * FROM usuarios WHERE token_hash = ?'),
+    inserirUsuario: db.prepare(`
+      INSERT INTO usuarios (id, apelido, apelido_normalizado, senha_hash) VALUES (?, ?, ?, ?) RETURNING *`),
+    inserirSessao: db.prepare('INSERT INTO sessoes (token_hash, usuario_id) VALUES (?, ?)'),
+    // Login: só cria a sessão se a senha não mudou enquanto o scrypt rodava.
+    inserirSessaoSeMesmaSenha: db.prepare(`
+      INSERT INTO sessoes (token_hash, usuario_id)
+      SELECT ?, id FROM usuarios WHERE id = ? AND senha_hash = ?`),
+    sessaoExiste: db.prepare('SELECT 1 AS existe FROM sessoes WHERE token_hash = ? AND usuario_id = ?'),
+    apagarSessao: db.prepare('DELETE FROM sessoes WHERE token_hash = ?'),
+    apagarOutrasSessoes: db.prepare('DELETE FROM sessoes WHERE usuario_id = ? AND token_hash <> ?'),
+    // `sessao` = hash do token usado nesta requisição (para logout e troca de senha).
+    buscarPorToken: db.prepare(`
+      SELECT u.*, s.token_hash AS sessao
+        FROM sessoes s JOIN usuarios u ON u.id = s.usuario_id
+       WHERE s.token_hash = ?`),
+    buscarPorApelido: db.prepare('SELECT * FROM usuarios WHERE apelido_normalizado = ?'),
+    // Troca da senha só se ela ainda for a que foi conferida (evita corrida entre dois pedidos).
+    trocarSenha: db.prepare('UPDATE usuarios SET senha_hash = ? WHERE id = ? AND senha_hash IS ? RETURNING *'),
+    trocarApelido: db.prepare(
+      'UPDATE usuarios SET apelido = ?, apelido_normalizado = ? WHERE id = ? RETURNING *',
+    ),
     marcarSincronizado: db.prepare(`
       UPDATE usuarios
          SET sincronizado_em = strftime('%Y-%m-%dT%H:%M:%fZ', 'now'), xp = ?, nivel = ?, conquistas = ?
@@ -173,11 +218,28 @@ export function criarManipulador(
     return usuario;
   }
 
+  /** Cria uma sessão nova para a conta e devolve o token (só nesta resposta). */
+  function novaSessao(usuarioId) {
+    const token = gerarToken();
+    sql.inserirSessao.run(hashToken(token), usuarioId);
+    return token;
+  }
+
+  /** Converte a violação do índice único do apelido em 409 (a checagem que vale é a do banco). */
+  function comApelidoUnico(fn) {
+    try {
+      return fn();
+    } catch (erro) {
+      if (ehApelidoRepetido(erro)) throw new ErroHttp(409, MENSAGEM_APELIDO_EM_USO);
+      throw erro;
+    }
+  }
+
   const rotas = [
     ['GET', /^\/api\/saude$/, () => [200, { status: 'ok', servico: 'validaja-api' }]],
 
-    // Cria uma conta anônima (só um apelido). O token de acesso é devolvido UMA vez, aqui;
-    // o servidor guarda só o hash dele.
+    // Cria uma conta com apelido (único) e senha. O token de acesso é devolvido UMA vez, aqui;
+    // o servidor guarda só o hash dele (e o da senha, com scrypt).
     [
       'POST',
       /^\/api\/usuarios$/,
@@ -185,16 +247,114 @@ export function criarManipulador(
         if (!permitirNovaConta(chaveDoCliente(enderecoDoCliente(req)))) {
           throw new ErroHttp(429, 'muitas contas criadas em pouco tempo; tente de novo em instantes');
         }
-        const { apelido } = await lerCorpoJson(req);
+        const { apelido, senha } = await lerCorpoJson(req);
         const erros = validarApelido(apelido);
+        if (erros.length === 0) erros.push(...validarSenha(senha, apelido));
         if (erros.length) throw new ErroHttp(422, 'dados inválidos', erros);
+
+        const normalizado = normalizarApelido(apelido);
+        // Atalho para não gastar um scrypt à toa; a garantia real é o índice único (abaixo).
+        if (sql.buscarPorApelido.get(normalizado)) throw new ErroHttp(409, MENSAGEM_APELIDO_EM_USO);
+        const senhaHash = await gerarHashSenha(senha);
+
+        const resposta = comApelidoUnico(() =>
+          transacao(db, () => {
+            const usuario = sql.inserirUsuario.get(randomUUID(), apelido.trim(), normalizado, senhaHash);
+            return { ...paraUsuarioApi(usuario), token: novaSessao(usuario.id) };
+          }),
+        );
+        return [201, resposta];
+      },
+    ],
+
+    // Login (entrar em outro aparelho): apelido + senha → nova sessão com token próprio.
+    // Qualquer falha responde igual (401), no mesmo tempo, para não revelar se o apelido existe.
+    [
+      'POST',
+      /^\/api\/sessoes$/,
+      async (req) => {
+        if (!permitirLoginDoIp(chaveDoCliente(enderecoDoCliente(req)))) {
+          throw new ErroHttp(429, MENSAGEM_MUITAS_TENTATIVAS);
+        }
+        const { apelido, senha } = await lerCorpoJson(req);
+        if (typeof apelido !== 'string' || typeof senha !== 'string' || apelido.length > 200 || senha.length > 1024) {
+          throw new ErroHttp(422, 'dados inválidos', ['apelido e senha são obrigatórios']);
+        }
+        const normalizado = normalizarApelido(apelido);
+        if (!permitirTentativaNaConta(normalizado)) throw new ErroHttp(429, MENSAGEM_MUITAS_TENTATIVAS);
+
+        const usuario = sql.buscarPorApelido.get(normalizado);
+        // Sem conta ou sem senha, verificarSenha roda um scrypt de mentira e devolve false.
+        const senhaHash = usuario?.senha_hash ?? null;
+        if (!(await verificarSenha(senha, senhaHash))) throw new ErroHttp(401, MENSAGEM_LOGIN);
+
         const token = gerarToken();
-        const usuario = sql.inserirUsuario.get(randomUUID(), apelido.trim(), hashToken(token));
-        return [201, { ...paraUsuarioApi(usuario), token }];
+        const criada = sql.inserirSessaoSeMesmaSenha.run(hashToken(token), usuario.id, senhaHash);
+        // A senha foi trocada (ou a conta apagada) enquanto o scrypt rodava.
+        if (criada.changes !== 1) throw new ErroHttp(401, MENSAGEM_LOGIN);
+        return [200, { ...paraUsuarioApi(usuario), token }];
+      },
+    ],
+
+    // Logout: apaga só a sessão do token enviado (os outros aparelhos continuam conectados).
+    [
+      'DELETE',
+      /^\/api\/sessoes\/atual$/,
+      (req) => {
+        const usuario = usuarioDoToken(req);
+        if (!usuario) throw new ErroHttp(401, 'não autorizado: token de acesso ausente ou inválido');
+        sql.apagarSessao.run(usuario.sessao);
+        return [204, undefined];
       },
     ],
 
     ['GET', /^\/api\/usuarios\/([^/]+)$/, (req, [id]) => [200, paraUsuarioApi(exigirDono(req, id))]],
+
+    // Define ou troca a senha. Conta que já tem senha precisa confirmar a atual
+    // (um token roubado não basta para tomar a conta). Ao trocar, os outros
+    // aparelhos são desconectados; a sessão atual continua.
+    [
+      'PUT',
+      /^\/api\/usuarios\/([^/]+)\/senha$/,
+      async (req, [id]) => {
+        const usuario = exigirDono(req, id);
+        const { senhaAtual, novaSenha } = await lerCorpoJson(req);
+        const erros = validarSenha(novaSenha, usuario.apelido);
+        if (erros.length) throw new ErroHttp(422, 'dados inválidos', erros.map((e) => e.replace(/^senha/, 'novaSenha')));
+
+        if (usuario.senha_hash) {
+          if (!permitirTentativaNaConta(`conta:${id}`)) throw new ErroHttp(429, MENSAGEM_MUITAS_TENTATIVAS);
+          if (!(await verificarSenha(senhaAtual, usuario.senha_hash))) throw new ErroHttp(401, MENSAGEM_LOGIN);
+        }
+        const novoHash = await gerarHashSenha(novaSenha);
+
+        const atualizado = transacao(db, () => {
+          // Durante o scrypt, esta sessão pode ter sido derrubada ou a senha trocada por outro pedido.
+          if (!sql.sessaoExiste.get(usuario.sessao, id)) return undefined;
+          const linha = sql.trocarSenha.get(novoHash, id, usuario.senha_hash ?? null);
+          if (linha) sql.apagarOutrasSessoes.run(id, usuario.sessao);
+          return linha;
+        });
+        if (!atualizado) throw new ErroHttp(401, MENSAGEM_LOGIN);
+        return [200, paraUsuarioApi(atualizado)];
+      },
+    ],
+
+    // Troca o apelido (continua único).
+    [
+      'PUT',
+      /^\/api\/usuarios\/([^/]+)\/apelido$/,
+      async (req, [id]) => {
+        exigirDono(req, id);
+        const { apelido } = await lerCorpoJson(req);
+        const erros = validarApelido(apelido);
+        if (erros.length) throw new ErroHttp(422, 'dados inválidos', erros);
+        const atualizado = comApelidoUnico(() =>
+          sql.trocarApelido.get(apelido.trim(), normalizarApelido(apelido), id),
+        );
+        return [200, paraUsuarioApi(atualizado)];
+      },
+    ],
 
     // Backup: devolve os itens salvos da conta.
     [
@@ -256,7 +416,10 @@ export function criarManipulador(
         const usuario = exigirDono(req, id);
         const itens = sql.listarItens.all(id).map(paraItemApi);
         const posicao = usuario.sincronizado_em ? sql.posicao.get(id).posicao : null;
-        return [200, { apelido: usuario.apelido, posicao, ...calcularPerfil(itens) }];
+        return [
+          200,
+          { apelido: usuario.apelido, temSenha: Boolean(usuario.senha_hash), posicao, ...calcularPerfil(itens) },
+        ];
       },
     ],
 

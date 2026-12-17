@@ -60,7 +60,7 @@ npm test                    # 113 testes do app (unitários e de componentes)
 npm run test:coverage       # cobertura (98% das instruções; falha abaixo de 70%)
 npm run lint                # ESLint (app + servidor)
 npm run typecheck           # TypeScript estrito
-npm --prefix server test    # 30 testes da API
+npm --prefix server test    # 53 testes da API
 npm run verificar           # tudo acima, como na CI (.github/workflows/qualidade.yml)
 ```
 
@@ -69,6 +69,7 @@ Testes, resultados, lint e organização do código: [`docs/etapa-08.md`](docs/e
 ## Segurança
 
 - **Token de acesso**: ao criar a conta, o servidor gera um token aleatório de 256 bits e guarda só o hash SHA-256; o app guarda o token no `expo-secure-store` e o envia em `Authorization: Bearer`. Sem o token do dono, as rotas da conta respondem `401`. O ranking não expõe ids.
+- **Apelido único e senha**: o apelido é único sem diferenciar maiúsculas, espaços nas pontas e formas Unicode compatíveis (NFKC). A senha (8 a 128 caracteres) é guardada com `scrypt` e sal, e permite entrar em outro aparelho; cada aparelho tem a própria sessão. Detalhes: [`docs/etapa-09.md`](docs/etapa-09.md).
 - **HTTPS**: o Open Food Facts é sempre HTTPS; o app só aceita HTTP para o servidor em modo de desenvolvimento e na rede local, e recusa qualquer outro HTTP antes de enviar dados. O servidor sobe em HTTPS com `TLS_CERT_FILE`/`TLS_KEY_FILE`.
 - **Sem segredos no repositório**: configuração em `.env` (modelos `.env.example` e `server/.env.example`), que não é versionado.
 
@@ -92,11 +93,18 @@ Modelo de dados, decisões de projeto e testes realizados: [`docs/etapa-04.md`](
 
 ## Back-end
 
-A pasta `server/` tem a API REST própria do ValidaJá. O app funciona offline; com uma conta (criada em **Ajustes** só com um apelido), os itens são enviados ao servidor em segundo plano, como backup, e a pontuação entra no **ranking**.
+A pasta `server/` tem a API REST própria do ValidaJá. O app funciona offline; com uma conta (criada em **Ajustes** com apelido único e senha, sem e-mail), os itens são enviados ao servidor em segundo plano, como backup, e a pontuação entra no **ranking**.
+
+No app: em outro aparelho (ou depois de sair), **Entrar** com apelido e senha traz a conta de volta. Se a conta tem backup e o aparelho já tem itens, o app pergunta antes de substituir e não envia nada até o usuário escolher. A senha nunca é guardada no aparelho (nem no armazenamento seguro, nem no SQLite): só o token de acesso fica no `expo-secure-store`. Contas antigas, criadas só com apelido, mostram um aviso fixo em Ajustes e um lembrete por sessão para definir a senha; sem senha, sair da conta a torna inacessível, e a confirmação diz isso. Não há recuperação por e-mail.
 
 | Rota | Uso |
 |---|---|
-| `POST /api/usuarios` | cria a conta e devolve o token de acesso (uma única vez) |
+| `POST /api/usuarios` | cria a conta com `{apelido, senha}` e devolve o token de acesso (uma única vez); apelido em uso → `409` |
+| `POST /api/sessoes` | entra em outro aparelho com `{apelido, senha}` e devolve um token novo; falha → `401` genérico, excesso → `429` |
+| `DELETE /api/sessoes/atual` | sai: apaga só a sessão do token enviado |
+| `GET /api/usuarios/:id` | dados da conta, com `temSenha` (exige `Authorization: Bearer`) |
+| `PUT /api/usuarios/:id/senha` | define ou troca a senha (`{senhaAtual?, novaSenha}`); desconecta os outros aparelhos |
+| `PUT /api/usuarios/:id/apelido` | troca o apelido (`409` se já for de outra conta) |
 | `GET/PUT /api/usuarios/:id/itens` | baixa / envia o backup dos itens (exige `Authorization: Bearer`) |
 | `GET /api/usuarios/:id/perfil` | XP, nível e conquistas calculados no servidor |
 | `GET /api/ranking` | classificação por XP |
@@ -131,7 +139,8 @@ src/
 │   ├── item/[id].tsx          # detalhes do item
 │   ├── item/editar/[id].tsx   # edição de item (modal)
 │   ├── historico.tsx          # itens consumidos/descartados
-│   └── ranking.tsx            # ranking (vem do back-end)
+│   ├── ranking.tsx            # ranking (vem do back-end)
+│   └── conta/                 # criar, entrar, senha e apelido da conta (modais)
 ├── components/                # componentes de UI reutilizáveis (botões, cards, toast...)
 ├── constants/                 # tema (cores acessíveis, espaçamento, alvo mínimo), categorias, urgência
 ├── context/                   # estado global: itens, gamificação, conta/sincronização, lembretes e feedback visual
@@ -164,11 +173,15 @@ Navegação por **abas inferiores** (Início, Estatísticas, Conquistas, Ajustes
 1. **Início** (aba): resumo do nível e itens ativos ordenados por proximidade da validade, com resumo de quantos precisam de atenção e botão **Novo item** na base da tela.
 2. **Estatísticas** (aba): itens consumidos, descartados e vencidos, e percentual de desperdício evitado. Dá acesso ao Histórico.
 3. **Conquistas** (aba): nível, barra de XP, sequência de dias, conquistas e tabela de pontos.
-4. **Ajustes** (aba): lembretes de validade (notificações), antecedência do aviso e permissão, conta no back-end (backup e ranking) e restauração dos dados de exemplo.
+4. **Ajustes** (aba): lembretes de validade (notificações), antecedência do aviso e permissão, conta no back-end (backup, ranking, aviso de conta sem senha, trocar apelido/senha e sair) e restauração dos dados de exemplo.
 5. **Novo item** (modal): formulário de cadastro com validação por campo e busca do produto pelo código de barras (Open Food Facts).
 6. **Detalhes do item**: informações completas e as ações editar, marcar como consumido e descartar (com confirmação).
 7. **Editar item** (modal): o mesmo formulário do cadastro, pré-preenchido.
 8. **Histórico**: itens finalizados, com filtro e opção de restaurar.
 9. **Ranking**: classificação das contas por XP, vinda do servidor.
+10. **Criar conta** (modal): apelido, senha e confirmação, com validação por campo antes de enviar (mínimo de 8 caracteres indicado desde o início) e aviso de que não há recuperação de senha.
+11. **Entrar na conta** (modal): apelido e senha; depois de entrar, oferece trazer o backup da conta, confirmando antes de substituir itens do aparelho.
+12. **Senha da conta** (modal): definir a senha (contas antigas) ou trocá-la (pede a atual).
+13. **Trocar apelido** (modal): novo apelido, com aviso no campo se já estiver em uso.
 
 Tudo o que o usuário cadastra, edita, consome, descarta ou restaura é salvo no banco e continua lá ao reabrir o app. Toda ação que altera dados mostra um aviso na base da tela, que também é anunciado pelo leitor de tela. Consumir, descartar e restaurar podem ser desfeitos pelo próprio aviso.

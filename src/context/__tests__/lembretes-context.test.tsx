@@ -15,7 +15,7 @@ jest.mock('expo-sqlite', () => ({ useSQLiteContext: () => mockDb }));
 jest.mock('expo-router', () => ({ router: { push: jest.fn() } }));
 jest.mock('@/context/items-context', () => ({ useItems: () => ({ itens: mockItens.atual }) }));
 jest.mock('@/database/configuracoes-repository', () => ({
-  CONFIGURACOES_PADRAO: { notificacoesAtivas: true, diasAntecedencia: 3, conquistasVistas: [], conta: null },
+  CONFIGURACOES_PADRAO: { notificacoesAtivas: true, diasAntecedencia: 3, conquistasVistas: [], conta: null, restauracaoPendente: null },
   lerConfiguracoes: jest.fn(),
   salvarConfiguracao: jest.fn().mockResolvedValue(undefined),
 }));
@@ -81,6 +81,7 @@ beforeEach(() => {
     diasAntecedencia: 3,
     conquistasVistas: [],
     conta: null,
+    restauracaoPendente: null,
   });
 });
 afterEach(() => jest.useRealTimers());
@@ -108,6 +109,7 @@ describe('LembretesProvider (estado global + recurso nativo)', () => {
       diasAntecedencia: 3,
       conquistasVistas: [],
       conta: null,
+      restauracaoPendente: null,
     });
     jest.mocked(servico.obterPermissao).mockResolvedValue('negada');
     await montar();
@@ -133,6 +135,7 @@ describe('LembretesProvider (estado global + recurso nativo)', () => {
       diasAntecedencia: 3,
       conquistasVistas: [],
       conta: null,
+      restauracaoPendente: null,
     });
     jest.mocked(servico.obterPermissao).mockResolvedValue('indisponivel');
     await montar();

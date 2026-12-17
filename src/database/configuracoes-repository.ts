@@ -7,6 +7,12 @@ export interface Configuracoes {
   conquistasVistas: string[];
   /** Conta no back-end (backup e ranking); null enquanto o usuário não criar uma. */
   conta: { id: string; apelido: string } | null;
+  /**
+   * Escolha de backup ainda não feita depois de entrar numa conta. Fica salva
+   * para que fechar o app antes de escolher não ligue a sincronização (que
+   * apagaria o backup da conta com os itens do aparelho).
+   */
+  restauracaoPendente: { itensNoServidor: number; itensNoAparelho: number } | null;
 }
 
 export const CONFIGURACOES_PADRAO: Configuracoes = {
@@ -14,6 +20,7 @@ export const CONFIGURACOES_PADRAO: Configuracoes = {
   diasAntecedencia: 3,
   conquistasVistas: [],
   conta: null,
+  restauracaoPendente: null,
 };
 
 /**

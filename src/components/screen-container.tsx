@@ -1,4 +1,4 @@
-import { ScrollView, StyleSheet, View, type ViewProps } from 'react-native';
+import { ScrollView, StyleSheet, View, type ScrollViewProps, type ViewProps } from 'react-native';
 import { SafeAreaView, type Edge } from 'react-native-safe-area-context';
 
 import { ThemedView } from '@/components/themed-view';
@@ -11,6 +11,8 @@ interface ScreenContainerProps extends ViewProps {
    * `pilha`: telas empilhadas, cujo cabeçalho nativo já trata o topo.
    */
   tipo?: 'aba' | 'pilha';
+  /** Só com `scroll`: `handled` deixa o primeiro toque num botão funcionar com o teclado aberto. */
+  keyboardShouldPersistTaps?: ScrollViewProps['keyboardShouldPersistTaps'];
 }
 
 const EDGES: Record<'aba' | 'pilha', Edge[]> = {
@@ -28,11 +30,12 @@ export function ScreenContainer({
   style,
   scroll = false,
   tipo = 'pilha',
+  keyboardShouldPersistTaps,
   ...rest
 }: ScreenContainerProps) {
   const Wrapper = scroll ? ScrollView : View;
   const contentProps = scroll
-    ? { style: styles.scroll, contentContainerStyle: [styles.inner, style] }
+    ? { style: styles.scroll, contentContainerStyle: [styles.inner, style], keyboardShouldPersistTaps }
     : { style: [styles.inner, style] };
 
   return (

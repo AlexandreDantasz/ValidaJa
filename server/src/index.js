@@ -4,6 +4,7 @@ import { createServer as criarServidorHttps } from 'node:https';
 import { fileURLToPath } from 'node:url';
 
 import { criarManipulador } from './app.js';
+import { prepararHashFalso } from './autenticacao.js';
 import { abrirBanco } from './banco.js';
 
 /**
@@ -26,6 +27,8 @@ const usarHttps = Boolean(TLS_CERT_FILE && TLS_KEY_FILE);
 const db = abrirBanco(CAMINHO_BANCO);
 // TRUST_PROXY=1: o servidor está atrás de um proxy reverso com HTTPS (ex.: Caddy na VPS).
 const atrasDeProxy = process.env.TRUST_PROXY === '1';
+// Hash de mentira do login calculado já na subida (o primeiro login não demora o dobro).
+prepararHashFalso().catch((erro) => console.error(erro));
 const manipulador = criarManipulador(db, { https: usarHttps || atrasDeProxy, confiarProxy: atrasDeProxy });
 const servidor = usarHttps
   ? criarServidorHttps({ cert: readFileSync(TLS_CERT_FILE), key: readFileSync(TLS_KEY_FILE) }, manipulador)

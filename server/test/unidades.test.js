@@ -82,12 +82,12 @@ describe('chave do cliente no limitador', () => {
 });
 
 describe('banco', () => {
-  test('aplica as 3 migrações e desfaz a transação com erro', () => {
+  test('aplica as 4 migrações e desfaz a transação com erro', () => {
     const db = abrirBanco(':memory:');
-    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 3);
+    assert.equal(db.prepare('PRAGMA user_version').get().user_version, 4);
     assert.throws(() =>
       transacao(db, () => {
-        db.prepare("INSERT INTO usuarios (id, apelido) VALUES ('a', 'Ana')").run();
+        db.prepare("INSERT INTO usuarios (id, apelido, apelido_normalizado) VALUES ('a', 'Ana', 'ana')").run();
         throw new Error('falha no meio');
       }),
     );

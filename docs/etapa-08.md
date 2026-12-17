@@ -78,7 +78,7 @@ A autenticação nova foi atacada por uma revisão adversarial antes da entrega.
 | Baixo | `http://evil.com\@10.0.0.1` passava como rede local no app | Recusa de `\` e `@` | `api.test.ts` |
 | Baixo | Slowloris e apelidos com caracteres invisíveis | Tempos limite e `\p{C}` recusado | `api.test.js` |
 
-**Riscos aceitos e documentados:** o servidor não tem como verificar se um histórico de itens é verdadeiro, então o ranking é "de honra" (datas futuras são recusadas, mas uma pessoa pode inventar consumos passados); não há troca nem revogação de token; o limitador fica em memória, numa única instância.
+**Riscos aceitos e documentados:** o servidor não tem como verificar se um histórico de itens é verdadeiro, então o ranking é "de honra" (datas futuras são recusadas, mas uma pessoa pode inventar consumos passados); não há troca nem revogação de token (resolvido na [etapa 9](etapa-09.md): senha, várias sessões e logout); o limitador fica em memória, numa única instância.
 
 ## 4. Testes automatizados
 

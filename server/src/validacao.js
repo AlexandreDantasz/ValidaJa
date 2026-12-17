@@ -19,11 +19,45 @@ const ehPassado = (valor, agora) => Date.parse(valor) <= agora + TOLERANCIA_FUTU
 /** Caracteres de controle, formatação invisível (zero-width, bidi) etc.: permitiriam imitar outro apelido. */
 const CARACTERE_INVISIVEL = /\p{C}/u;
 
+/** Tamanho em caracteres (code points): um emoji conta 1, como no length() do SQLite. */
+const tamanho = (texto) => [...texto].length;
+
+export const SENHA_MIN = 8;
+export const SENHA_MAX = 128;
+
+/**
+ * Forma usada para comparar apelidos (unicidade e login): NFKC junta formas
+ * compatíveis (ex.: "ａｎａ", de largura total, vira "ana"), depois sem espaços
+ * nas pontas e em minúsculas. O apelido exibido continua o original (com trim).
+ * Fica em JS porque o lower() do SQLite só trata ASCII.
+ */
+export function normalizarApelido(apelido) {
+  return apelido.normalize('NFKC').trim().toLowerCase();
+}
+
 export function validarApelido(apelido) {
   if (!ehTexto(apelido)) return ['apelido é obrigatório'];
-  const tamanho = apelido.trim().length;
-  if (tamanho < 2 || tamanho > 30) return ['apelido deve ter de 2 a 30 caracteres'];
-  if (CARACTERE_INVISIVEL.test(apelido)) return ['apelido contém caracteres inválidos'];
+  if (CARACTERE_INVISIVEL.test(apelido) || CARACTERE_INVISIVEL.test(apelido.normalize('NFKC')))
+    return ['apelido contém caracteres inválidos'];
+  // Confere o original (é o que vai para o banco) e a forma NFKC (é a que identifica a conta).
+  for (const forma of [apelido.trim(), apelido.normalize('NFKC').trim()]) {
+    const total = tamanho(forma);
+    if (total < 2 || total > 30) return ['apelido deve ter de 2 a 30 caracteres'];
+  }
+  return [];
+}
+
+/**
+ * Senha (NIST SP 800-63B): só tamanho, de 8 a 128 caracteres, sem regras de
+ * composição. Conta a forma NFKC, que é a que vai para o hash. Recusa a senha
+ * igual ao apelido (a primeira que alguém tentaria).
+ */
+export function validarSenha(senha, apelido) {
+  if (!ehTexto(senha)) return ['senha é obrigatória'];
+  const total = tamanho(senha.normalize('NFKC'));
+  if (total < SENHA_MIN || total > SENHA_MAX) return [`senha deve ter de ${SENHA_MIN} a ${SENHA_MAX} caracteres`];
+  if (ehTexto(apelido) && normalizarApelido(senha) === normalizarApelido(apelido))
+    return ['senha não pode ser igual ao apelido'];
   return [];
 }
 
